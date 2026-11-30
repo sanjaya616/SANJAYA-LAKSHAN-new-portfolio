@@ -23,15 +23,14 @@ export default {
         linkedin: 'https://www.linkedin.com/in/sanjaya-lakshan/'
     },
     profileImage: {
-        available: false,
-        path: null,
+        path: 'profile.png',
         alt: 'Sanjaya Lakshan portrait'
     },
     introduction: [
-        "Hi, I'm Sanjaya Lakshan, a Software Engineering student at NIBM and a freelance developer from Sri Lanka.",
-        'I enjoy building modern web applications, database-powered systems and creative interactive experiences.',
-        'My interests include frontend and backend development, mobile applications, IoT, game development, database systems and creative digital media.',
-        'I enjoy learning by building real projects and exploring how technology can solve practical problems.'
+        "Hi, I'm Sanjaya Lakshan.",
+        "I'm a Software Engineering student and freelance developer from Sri Lanka. I enjoy creating modern websites, building useful applications, exploring interactive technologies and solving real-world problems through software.",
+        'My interests include frontend and backend development, databases, mobile applications, IoT, game development and creative digital experiences.',
+        'Welcome to my workspace. Explore my journey, discover my projects and see what I build.'
     ],
     attribution: {
         worldEngineAuthor: 'Bruno Simon',

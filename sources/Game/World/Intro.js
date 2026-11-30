@@ -88,7 +88,7 @@ export class Intro
         this.circle.hide = (callback = null) =>
         {
             const dummy = { scale: 1 }
-            const speedMultiplier = (this.game.debug.active || location.hash.match(/skip/i)) ? 4 : 1
+            const speedMultiplier = this.game.debug.active ? 4 : 1
             gsap.to(
                 dummy,
                 {
@@ -148,9 +148,9 @@ export class Intro
             let cachedTexture = this.text.textures.get(name)
             if(!cachedTexture)
             {
-                const compressed = !!import.meta.env.VITE_COMPRESSED
-                const loader = this.game.resourcesLoader.getLoader(compressed ? 'textureKtx' : 'texture')
-                const resourcePath = `intro/${name}Label.${compressed ? 'ktx' : 'png'}`
+                const loader = this.game.resourcesLoader.getLoader('textureKtx')
+                
+                const resourcePath = `intro/${name}Label.ktx`
                 loader.load(
                     resourcePath,
                     (loadedTexture) =>
@@ -261,7 +261,7 @@ export class Intro
     showLabel()
     {
         const dummy = { scale: 0 }
-        const speedMultiplier = (this.game.debug.active || location.hash.match(/skip/i)) ? 4 : 1
+        const speedMultiplier = this.game.debug.active ? 4 : 1
         gsap.to(
             dummy,
             {
@@ -280,7 +280,7 @@ export class Intro
 
     hideLabel()
     {
-        const speedMultiplier = (this.game.debug.active || location.hash.match(/skip/i)) ? 4 : 1
+        const speedMultiplier = this.game.debug.active ? 4 : 1
         const dummy = { scale: 1 }
         gsap.to(
             dummy,

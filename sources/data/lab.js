@@ -36,7 +36,6 @@ export default [
         category: 'Database Engineering',
         summary: 'Relational modeling patterns across MySQL, PostgreSQL, Oracle PL/SQL, and MongoDB.',
         menuTab: 'skills',
-        menuCategory: 'backend-databases',
         image: 'lab-database-engineering.png',
         imageMini: 'lab-database-engineering-mini.png'
     },
@@ -61,7 +60,6 @@ export default [
         category: 'Creative Media',
         summary: 'Visual composition, retouching, and post-production storytelling workflow.',
         menuTab: 'skills',
-        menuCategory: 'creative-work',
         image: 'lab-creative-media.png',
         imageMini: 'lab-creative-media-mini.png'
     }

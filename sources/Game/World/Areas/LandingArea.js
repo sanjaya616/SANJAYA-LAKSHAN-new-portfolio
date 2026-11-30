@@ -135,7 +135,7 @@ export class LandingArea extends Area
         const yaw = Math.atan2(-dir.z, dir.x)
         const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
 
-        const paletteHex = ['#EC6D2C', '#FFF9F0', '#21968B', '#F5E9D4', '#E65448', '#5E915E', '#FFF9F0']
+        const paletteHex = ['#ff8039', '#f7f2eb', '#7f5af0', '#f7f2eb', '#ff8039', '#58d5c9', '#f7f2eb']
         const materials = {}
         const word = 'SANJAYA'
 
@@ -654,8 +654,6 @@ export class LandingArea extends Area
                     burn.visible = true
                     this.game.ticker.wait(2, () =>
                     {
-                        if(!particles.geometry.boundingSphere)
-                            particles.geometry.computeBoundingSphere()
                         particles.geometry.boundingSphere.center.y = 2
                         particles.geometry.boundingSphere.radius = 2
                     })

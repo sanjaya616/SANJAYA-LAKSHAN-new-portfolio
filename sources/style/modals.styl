@@ -5,10 +5,9 @@
     top 0
     align-items center
     justify-content center
-    color #FFF9F0
-    background rgba(29, 28, 36, 0.72)
+    color #ffffff
     opacity 0
-    transition opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1)
+    transition opacity 0.3s
 
     &.is-displayed
         display flex
@@ -17,8 +16,8 @@
         opacity 1
 
     *::selection
-        color #1D1C24
-        background-color #F5E9D4
+        color #251f2b
+        background-color #ffffff
 
     .modal
         display none
@@ -69,17 +68,10 @@
             height 100%
             object-fit cover
 
-    &.is-visible .content
-        transform translateY(0) scale(1)
-
     .content
         position relative
         padding 25px 40px 40px 40px
-        background linear-gradient(155deg, #262530, #1D1C24)
-        border-radius 12px
-        box-shadow 0 24px 56px rgba(0, 0, 0, 0.45)
-        transform translateY(8px) scale(0.985)
-        transition transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)
+        background radial-gradient(ellipse at top left, #251f2b, #1d1721)
 
         @media only screen and (max-width 520px)
             padding 20px 30px 30px 30px

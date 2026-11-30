@@ -1,13 +1,36 @@
 import { defineConfig } from 'vite'
 import wasm from 'vite-plugin-wasm'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+import restart from 'vite-plugin-restart'
+
+function nodePolyfillsJsOnly() {
+    return nodePolyfills().map((plugin) => {
+        if (plugin.name === 'vite-plugin-node-polyfills:inject' && typeof plugin.transform === 'function') {
+            const origTransform = plugin.transform
+            return {
+                ...plugin,
+                transform(code, id, options) {
+                    const cleanId = id.split('?')[0]
+                    if (/\.(css|styl|stylus|scss|sass|less|html|json|svg|png|jpe?g|webp|ktx|glb|gltf|mp3|wav|woff2?|ttf|eot)$/.test(cleanId))
+                        return null
+                    return origTransform.call(this, code, id, options)
+                }
+            }
+        }
+        return plugin
+    })
+}
 
 export default defineConfig({
     root: 'sources/',
     publicDir: '../static/',
     envDir: '../',
-    base: './',
     server: {
+        host: '0.0.0.0',
+        port: 3000,
+        allowedHosts: true
+    },
+    preview: {
         host: '0.0.0.0',
         port: 3000,
         allowedHosts: true
@@ -15,31 +38,11 @@ export default defineConfig({
     build: {
         outDir: '../dist',
         emptyOutDir: true,
-        sourcemap: false,
-        target: 'esnext'
+        sourcemap: false
     },
     plugins: [
         wasm(),
-        nodePolyfills(),
-        {
-            name: 'skip-node-polyfills-on-styles',
-            configResolved(config) {
-                const injectPlugin = config.plugins.find(p => p.name === 'vite-plugin-node-polyfills:inject')
-                if (injectPlugin && typeof injectPlugin.transform === 'function') {
-                    const orig = injectPlugin.transform
-                    const wrapped = function(code, id, options) {
-                        if (/\.(css|styl|scss|less|sass)(\?|$)/.test(id)) return null
-                        return orig.call(this, code, id, options)
-                    }
-                    if (orig.filter) {
-                        wrapped.filter = {
-                            ...orig.filter,
-                            id: { exclude: /\.(css|styl|scss|less|sass)(\?|$)/ }
-                        }
-                    }
-                    injectPlugin.transform = wrapped
-                }
-            }
-        }
+        nodePolyfillsJsOnly(),
+        restart({ restart: [ '../static/**' ] })
     ]
 })
