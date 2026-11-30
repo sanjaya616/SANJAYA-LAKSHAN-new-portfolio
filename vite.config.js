@@ -22,6 +22,7 @@ function nodePolyfillsJsOnly() {
 }
 
 export default defineConfig({
+    base: '/',
     root: 'sources/',
     publicDir: '../static/',
     envDir: '../',

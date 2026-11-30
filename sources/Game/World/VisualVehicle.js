@@ -24,6 +24,7 @@ export class VisualVehicle
         this.setAntenna()
         this.setBoostTrails()
         this.setBoostAnimation()
+        this.setDriftSmoke()
         this.setScreenPosition()
         this.setPaints()
 
@@ -56,6 +57,9 @@ export class VisualVehicle
         {
             this.game.tracks.remove(wheel.groundTrack)
         }
+
+        if(this.driftSmoke?.group)
+            this.driftSmoke.group.removeFromParent()
     }
 
     setParts()
@@ -418,9 +422,49 @@ export class VisualVehicle
         }
     }
 
+    setDriftSmoke()
+    {
+        const poolSize = 24
+        const group = new THREE.Group()
+        const geometry = new THREE.IcosahedronGeometry(0.18, 1)
+        const material = new THREE.MeshBasicMaterial({
+            color: '#ebe4d8',
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false
+        })
+
+        const items = []
+        for(let i = 0; i < poolSize; i++)
+        {
+            const mesh = new THREE.Mesh(geometry, material.clone())
+            mesh.visible = false
+            mesh.castShadow = false
+            mesh.receiveShadow = false
+            group.add(mesh)
+            items.push({
+                mesh,
+                life: 0,
+                maxLife: 0.45,
+                velX: 0,
+                velY: 0,
+                velZ: 0
+            })
+        }
+
+        this.game.scene.add(group)
+        this.driftSmoke = {
+            group,
+            items,
+            cursor: 0,
+            spawnTimer: 0
+        }
+    }
+
     setScreenPosition()
     {
         this.screenPosition = new THREE.Vector2(0, 0)
+        this._screenVector = new THREE.Vector3()
     }
 
     update()
@@ -493,7 +537,7 @@ export class VisualVehicle
         }
 
         // Stop/back lights
-        if(this.game.player.braking)
+        if(this.game.player.braking || physicalVehicle.isDrifting)
         {
             if(this.parts.stopLights)
                 this.parts.stopLights.visible = true
@@ -517,11 +561,67 @@ export class VisualVehicle
                     this.parts.backLights.visible = true
                     this.parts.backLights.material = this.backLights.material
                 }
-                // Backward
                 else
                 {
                     this.parts.backLights.visible = false
                 }
+            }
+        }
+
+        // Pooled rear-wheel drift smoke puffs
+        if(this.driftSmoke)
+        {
+            const dt = this.game.ticker.deltaScaled || 0.016
+            if(
+                !this.game.quality?.reducedMotion &&
+                physicalVehicle.driftSlipRatio > 0.25 &&
+                (this.game.physics.world ? true : false)
+            )
+            {
+                this.driftSmoke.spawnTimer += dt
+                if(this.driftSmoke.spawnTimer >= 0.032)
+                {
+                    this.driftSmoke.spawnTimer = 0
+                    for(let w = 2; w <= 3; w++)
+                    {
+                        const wheel = physicalVehicle.wheels.items[w]
+                        if(wheel?.inContact && wheel.contactPoint)
+                        {
+                            const puff = this.driftSmoke.items[this.driftSmoke.cursor]
+                            this.driftSmoke.cursor = (this.driftSmoke.cursor + 1) % this.driftSmoke.items.length
+                            puff.life = puff.maxLife
+                            puff.mesh.visible = true
+                            puff.mesh.position.set(
+                                wheel.contactPoint.x + (Math.random() - 0.5) * 0.14,
+                                wheel.contactPoint.y + 0.12,
+                                wheel.contactPoint.z + (Math.random() - 0.5) * 0.14
+                            )
+                            puff.mesh.scale.setScalar(0.65)
+                            puff.mesh.material.opacity = clamp(physicalVehicle.driftSlipRatio * 0.45, 0.12, 0.42)
+                            puff.velX = (Math.random() - 0.5) * 0.55
+                            puff.velY = 0.65 + Math.random() * 0.45
+                            puff.velZ = (Math.random() - 0.5) * 0.55
+                        }
+                    }
+                }
+            }
+
+            for(const puff of this.driftSmoke.items)
+            {
+                if(puff.life <= 0)
+                    continue
+                puff.life -= dt
+                if(puff.life <= 0)
+                {
+                    puff.mesh.visible = false
+                    continue
+                }
+                const progress = 1 - puff.life / puff.maxLife
+                puff.mesh.position.x += puff.velX * dt
+                puff.mesh.position.y += puff.velY * dt
+                puff.mesh.position.z += puff.velZ * dt
+                puff.mesh.scale.setScalar(0.65 + progress * 1.45)
+                puff.mesh.material.opacity = (1 - progress) * 0.36
             }
         }
 
@@ -535,7 +635,6 @@ export class VisualVehicle
         // Boost animation
         this.boostAnimation.mix += (this.game.player.boosting ? 1 : - 1) * this.game.ticker.deltaScaled * this.boostAnimation.speed
         this.boostAnimation.mix = clamp(this.boostAnimation.mix, 0, 1)
-        // this.boostAnimation.mixUniform.value = remapClamp(this.boostAnimation.mix, 0, 0.2, 0, 1)
         this.boostAnimation.mixUniform.value = 1 - Math.pow(1 - this.boostAnimation.mix, 7)
         if(this.parts.energy)
         {
@@ -544,12 +643,11 @@ export class VisualVehicle
             this.parts.cell2.position.y = remapClamp(this.boostAnimation.mix, 0.4, 1, 0.2, 0)
         }
 
-        // Screen position
-        const vector = new THREE.Vector3()
-        vector.setFromMatrixPosition(this.parts.chassis.matrixWorld)
-        vector.project(this.game.view.camera)
+        // Screen position (reusing vector)
+        this._screenVector.setFromMatrixPosition(this.parts.chassis.matrixWorld)
+        this._screenVector.project(this.game.view.camera)
 
-        this.screenPosition.x = (vector.x * 0.5 + 0.5)
-        this.screenPosition.y = (vector.y * -0.5 + 0.5)
+        this.screenPosition.x = (this._screenVector.x * 0.5 + 0.5)
+        this.screenPosition.y = (this._screenVector.y * -0.5 + 0.5)
     }
 }

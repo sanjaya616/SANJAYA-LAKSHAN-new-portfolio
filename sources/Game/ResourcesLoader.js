@@ -27,13 +27,13 @@ export class ResourcesLoader
         else if(_type === 'textureKtx')
         {
             loader = new KTX2Loader()
-            loader.setTranscoderPath('./basis/')
+            loader.setTranscoderPath('/basis/')
             loader.detectSupport(this.game.rendering.renderer)
         }
         else if(_type === 'draco')
         {
             loader = new DRACOLoader()
-            loader.setDecoderPath('./draco/')
+            loader.setDecoderPath('/draco/')
             loader.preload()
         }
         else if(_type === 'gltf')
@@ -108,8 +108,9 @@ export class ResourcesLoader
                 else
                 {
                     const loader = this.getLoader(_file[2])
+                    const assetUrl = (/^(https?:|data:|\/)/i.test(_file[1])) ? _file[1] : `/${_file[1]}`
                     loader.load(
-                        _file[1],
+                        assetUrl,
                         resource => {
                             save(_file, resource)
                             progress()

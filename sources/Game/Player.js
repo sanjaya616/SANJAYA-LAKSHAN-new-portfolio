@@ -19,6 +19,7 @@ export class Player
         this.steering = 0
         this.boosting = 0
         this.braking = 0
+        this.drifting = 0
         this.suspensions = ['low', 'low', 'low', 'low']
 
         const respawn = this.game.respawns.getDefault()
@@ -224,8 +225,9 @@ export class Player
             { name: 'left',                  categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.ArrowLeft', 'Keyboard.KeyA', 'Gamepad.left' ] },
             { name: 'boost',                 categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.ShiftLeft', 'Keyboard.ShiftRight', 'Gamepad.circle' ] },
             { name: 'brake',                 categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.KeyB', 'Keyboard.ControlLeft', 'Gamepad.square' ] },
+            { name: 'drift',                 categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Space', 'Keyboard.ControlRight' ] },
             { name: 'respawn',               categories: [ 'wandering',                       ], keys: [ 'Keyboard.KeyR', 'Gamepad.select' ] },
-            { name: 'suspensions',           categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad5', 'Keyboard.Space', 'Gamepad.triangle' ] },
+            { name: 'suspensions',           categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.KeyJ', 'Keyboard.Numpad5', 'Gamepad.triangle' ] },
             { name: 'suspensionsFront',      categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad8' ] },
             { name: 'suspensionsBack',       categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad2' ] },
             { name: 'suspensionsRight',      categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad6', 'Gamepad.r1' ] },
@@ -525,6 +527,7 @@ export class Player
         this.steering = 0
         this.boosting = 0
         this.braking = 0
+        this.drifting = 0
 
         if(this.state !== Player.STATE_DEFAULT)
             return
@@ -545,13 +548,16 @@ export class Player
             this.boosting = 1
 
         /**
-         * Braking
+         * Braking & Handbrake Drift
          */
         if(this.game.inputs.actions.get('brake').active)
         {
             this.accelerating = 0
             this.braking = 1
         }
+
+        if(this.game.inputs.actions.get('drift')?.active)
+            this.drifting = 1
 
         /**
          * Steering
@@ -581,7 +587,6 @@ export class Player
                 })
             }
             this.accelerating = Math.pow(this.game.inputs.nipple.progress, 3)
-            // this.boosting = this.game.inputs.nipple.progress > 0.999
 
             const angleDeltaAbs = Math.abs(this.game.inputs.nipple.smallestAngle)
             const angleDeltaAbsNormalized = angleDeltaAbs / ((Math.PI * 2 - this.game.inputs.nipple.forwardAmplitude) / 2)
