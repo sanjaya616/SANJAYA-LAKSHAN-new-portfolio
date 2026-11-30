@@ -21,21 +21,21 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=Nunito:wght@400;700;900&display=block" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=Nunito:wght@400;600;700;900&display=block" rel="stylesheet">
     
     <link rel="stylesheet" href="./style/index.styl">
 
-    <link rel="icon" type="image/png" href="/favicons/favicon-96x96.png" sizes="96x96" />
-    <link rel="icon" type="image/svg+xml" href="/favicons/favicon.svg" loading="lazy" />
-    <link rel="shortcut icon" href="/favicons/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="./favicons/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href="./favicons/favicon.svg" loading="lazy" />
+    <link rel="shortcut icon" href="./favicons/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./favicons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Sanjaya Lakshan" />
-    <link rel="manifest" href="/favicons/site.webmanifest" />
+    <link rel="manifest" href="./favicons/site.webmanifest" />
 
-    <link rel="preload" href="/respawns/respawnsReferences-compressed.glb" as="fetch" crossorigin>
-    <link rel="preload" href="/behindTheScene/stars.ktx" as="fetch" crossorigin>
-    <link rel="preload" href="/intro/sound.ktx" as="fetch" crossorigin>
-    <link rel="preload" href="/palette.ktx" as="fetch" crossorigin>
+    <link rel="preload" href="./respawns/respawnsReferences.glb" as="fetch" crossorigin>
+    <link rel="preload" href="./behindTheScene/stars.png" as="fetch" crossorigin>
+    <link rel="preload" href="./intro/sound.png" as="fetch" crossorigin>
+    <link rel="preload" href="./palette.png" as="fetch" crossorigin>
 </head>
 <body>
 
@@ -51,13 +51,13 @@
 
         <!-- Classic Portfolio Navigation Bar (Always keyboard & mouse accessible) -->
         <header class="js-classic-nav classic-nav" role="banner">
-            <a href="#accessible-portfolio" class="skip-portfolio-link js-open-reader-focus">Skip to portfolio text</a>
-            <button type="button" class="classic-brand js-classic-nav-btn" data-tab="home" aria-label="Sanjaya Lakshan — About">
-                <span class="brand-dot" aria-hidden="true"></span>
+            <a href="#accessible-portfolio" class="skip-portfolio-link js-open-reader-focus">Skip to portfolio website</a>
+            <button type="button" class="classic-brand js-classic-nav-btn" data-tab="home" aria-label="Sanjaya Lakshan — Home">
                 <span>SANJAYA LAKSHAN</span>
             </button>
-            <nav class="classic-nav-links" aria-label="Portfolio sections">
-                <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="home">About</button>
+            <nav id="classic-nav-menu" class="classic-nav-links js-classic-nav-menu" aria-label="Portfolio sections">
+                <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="home">Home</button>
+                <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="about">About</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="projects">Projects</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="skills">Skills</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="journey">Journey</button>
@@ -66,7 +66,10 @@
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="guide">Quick Guide</button>
             </nav>
             <div class="classic-nav-utils">
-                <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Classic Reader view">Reader View</button>
+                <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Normal Portfolio Website">Website View</button>
+                <button type="button" class="classic-mobile-toggle js-mobile-nav-toggle" aria-expanded="false" aria-controls="classic-nav-menu" aria-label="Toggle portfolio sections menu">
+                    <span>Menu</span>
+                </button>
             </div>
         </header>
 
@@ -104,6 +107,15 @@
                 </div>
             </div>
         </button>
+
+        <!-- Camera Mode Selector HUD -->
+        <div class="js-camera-hud camera-hud" role="group" aria-label="Camera modes">
+            <span class="camera-hud-tag">CAM <kbd class="camera-hud-kbd">C</kbd></span>
+            <button type="button" class="js-camera-hud-btn camera-hud-btn is-active" data-mode="1" aria-pressed="true">Chase</button>
+            <button type="button" class="js-camera-hud-btn camera-hud-btn" data-mode="2" aria-pressed="false">First Person</button>
+            <button type="button" class="js-camera-hud-btn camera-hud-btn" data-mode="3" aria-pressed="false">Eagle Eye</button>
+            <button type="button" class="js-camera-hud-btn camera-hud-btn" data-mode="4" aria-pressed="false">Free Orbit</button>
+        </div>
 
         <!-- Menu -->
         <div class="js-menu menu" role="dialog" aria-modal="true" aria-label="Portfolio Menu">
@@ -528,6 +540,10 @@
                                                             <td><span class="key">H</span></td>
                                                             <td>Honk</td>
                                                         </tr>
+                                                        <tr>
+                                                            <td><span class="key">C</span></td>
+                                                            <td>Cycle camera mode</td>
+                                                        </tr>
                                                     </tbody>
                                                 </table>
                                             </div>
@@ -549,6 +565,10 @@
                                                         <tr>
                                                             <td><span class="key">Tap (on the car)</span></td>
                                                             <td>Jump</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td><span class="key">Camera HUD</span></td>
+                                                            <td>Switch 4 camera views</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>

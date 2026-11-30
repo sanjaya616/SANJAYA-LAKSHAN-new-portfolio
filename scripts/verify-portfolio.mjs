@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -19,8 +20,23 @@ assert.equal(profile.contact.email, 'sanjayalasnan327@gmail.com')
 assert.equal(profile.contact.phone, '+94 711 814 100')
 assert.equal(profile.contact.github, 'https://github.com/sanjaya616')
 assert.equal(profile.contact.linkedin, 'https://www.linkedin.com/in/sanjaya-lakshan/')
+assert.deepEqual(profile.introduction, [
+    "Hi, I'm Sanjaya Lakshan, a Software Engineering student at NIBM and a freelance developer from Sri Lanka.",
+    'I enjoy building modern web applications, database-powered systems and creative interactive experiences.',
+    'My interests include frontend and backend development, mobile applications, IoT, game development, database systems and creative digital media.',
+    'I enjoy learning by building real projects and exploring how technology can solve practical problems.'
+])
 assert.equal(fs.existsSync(path.join(rootDir, 'license.md')), true)
 assert.equal(fs.existsSync(path.join(rootDir, 'static/sounds/musics/license.md')), true)
+
+const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'))
+assert.equal(pkg.name, 'sanjaya-lakshan-portfolio')
+assert.equal(pkg.license, 'MIT')
+
+// Upstream Folio 2025 vehicle GLB integrity
+const sha256 = (rel) => crypto.createHash('sha256').update(fs.readFileSync(path.join(rootDir, rel))).digest('hex')
+assert.equal(sha256('static/vehicle/default.glb'), '912c44cd353181a27a99e0267183c871dcf8756abbc3fa9a120d3e6b400b1a5d')
+assert.equal(sha256('static/vehicle/default-compressed.glb'), 'd364b9b44c283cf8ac14c3b1ad8dec55217d935c8881d65c6f3f26eca4c331b6')
 
 // 2. 11 real projects & 5 requested gallery categories
 assert.equal(projects.length, 11)

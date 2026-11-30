@@ -43,7 +43,7 @@
         left 0
         width calc(100% + var(--hover-translate))
         height 100%
-        background radial-gradient(ellipse at top right, #C21515, #46123B)
+        background linear-gradient(145deg, #EC6D2C, #E65448)
         transition transform 0.15s 0.15s
 
         html.input-filter-menu &,
@@ -101,9 +101,9 @@
     display none
     align-items center
     justify-content center
-    color #ffffff
+    color #FFF9F0
     opacity 0
-    transition opacity 0.3s
+    transition opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1)
     z-index 15
 
     html.is-reduced-motion &
@@ -116,8 +116,8 @@
         opacity 1
 
     *::selection
-        color #251f2b
-        background-color #ffffff
+        color #1D1C24
+        background-color #F5E9D4
 
     .inner
         position relative
@@ -151,7 +151,7 @@
         display flex
         align-items center
         justify-content center
-        background radial-gradient(ellipse at top left, #251f2b, #1d1721)
+        background radial-gradient(ellipse at top left, #262530, #1D1C24)
 
         @media only screen and (orientation portrait)
             width auto
@@ -198,7 +198,7 @@
     .contents
         position relative
         width 50%
-        background radial-gradient(ellipse at top left, #251f2b, #1d1721)
+        background radial-gradient(ellipse at top left, #262530, #1D1C24)
         overflow hidden
 
         @media only screen and (orientation portrait)
@@ -212,7 +212,7 @@
             left 0
             width calc(100% + 20px)
             height 100%
-            background radial-gradient(ellipse at top left, #251f2b, #1d1721)
+            background radial-gradient(ellipse at top left, #262530, #1D1C24)
             opacity 0
             pointer-events none
             overflow-x hidden
@@ -298,7 +298,7 @@
 
             &.is-active
                 .button-inner
-                    background #241e2a
+                    background #262530
 
                     .icon-container
                         opacity 1
@@ -309,7 +309,7 @@
                 left 0
                 width 100%
                 height calc(100% + var(--hover-translate))
-                background radial-gradient(ellipse at top right, #251f2b, #1d1721)
+                background radial-gradient(ellipse at top right, #262530, #1D1C24)
                 transition transform 0.15s
 
                 &::after
@@ -320,9 +320,9 @@
                     right 3px
                     bottom 0
                     left 3px
-                    border 1px solid #ffffff
+                    border 1px solid #FFF9F0
                     border-bottom none
-                    opacity 0.35
+                    opacity 0.32
                     transition opacity 0.15s
 
                 .icon-container
@@ -334,8 +334,8 @@
                     right 3px
                     bottom var(--hover-translate)
                     left 3px
-                    color #ffceca
-                    opacity 0.55
+                    color #F5E9D4
+                    opacity 0.62
 
     /**
      * Close
@@ -377,7 +377,7 @@
             right 0
             width 100%
             height calc(100% + var(--hover-translate))
-            background radial-gradient(ellipse at top right, #C21515, #46123B)
+            background linear-gradient(145deg, #EC6D2C, #E65448)
             transition transform 0.15s
 
             &::after

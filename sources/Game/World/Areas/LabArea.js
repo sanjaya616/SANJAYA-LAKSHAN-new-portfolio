@@ -751,7 +751,16 @@ export class LabArea extends Area
             }
             else if(this.navigation.current.menuTab)
             {
-                this.game.menu.open(this.navigation.current.menuTab)
+                if(this.game.portfolioUI)
+                {
+                    this.game.portfolioUI.navigateToSection(this.navigation.current.menuTab, {
+                        category: this.navigation.current.menuCategory
+                    })
+                }
+                else
+                {
+                    this.game.menu.open(this.navigation.current.menuTab)
+                }
             }
         }
     }

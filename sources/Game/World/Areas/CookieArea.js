@@ -148,6 +148,8 @@ export class CookieArea extends Area
             {
                 this.game.ticker.wait(2, () =>
                 {
+                    if(!mesh.geometry.boundingSphere)
+                        mesh.geometry.computeBoundingSphere()
                     mesh.geometry.boundingSphere.center.y = 1
                     mesh.geometry.boundingSphere.radius = 1
                 })

@@ -112,7 +112,7 @@ export class Modals
 
         document.addEventListener('keydown', (event) =>
         {
-            if(event.key === 'Escape' && this.game.isWebGLFallback && (this.state === Modals.OPEN || this.state === Modals.OPENING))
+            if(event.key === 'Escape' && (this.game.isWebGLFallback || this.game.portfolioUI?.isReaderMode) && (this.state === Modals.OPEN || this.state === Modals.OPENING))
                 this.close()
         })
     }
