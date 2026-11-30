@@ -28,9 +28,9 @@ export default {
     },
     introduction: [
         "Hi, I'm Sanjaya Lakshan.",
-        "I'm a Software Engineering student and freelance developer from Sri Lanka. I enjoy creating modern websites, building useful applications, exploring interactive technologies and solving real-world problems through software.",
-        'My interests include frontend and backend development, databases, mobile applications, IoT, game development and creative digital experiences.',
-        'Welcome to my workspace. Explore my journey, discover my projects and see what I build.'
+        'I enjoy building modern web applications, database-powered systems and creative interactive experiences.',
+        'My experience covers web development, mobile app development, desktop application development, electronics experiments and creative coding.',
+        "I'm constantly learning new technologies and turning ideas into real working projects."
     ],
     attribution: {
         worldEngineAuthor: 'Bruno Simon',

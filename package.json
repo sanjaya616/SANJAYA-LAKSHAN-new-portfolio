@@ -1,6 +1,6 @@
 {
-  "name": "bruno-simon-folio-2025",
-  "version": "0.0.0",
+  "name": "sanjaya-lakshan-portfolio",
+  "version": "1.0.0",
   "main": "index.js",
   "type": "module",
   "scripts": {
@@ -12,9 +12,9 @@
     "lint": "node scripts/lint-check.mjs",
     "test": "node scripts/verify-portfolio.mjs"
   },
-  "author": "",
-  "license": "ISC",
-  "description": "",
+  "author": "Gunasirige Sanjaya Lakshan Rajapaksha",
+  "license": "MIT",
+  "description": "Interactive 3D & Accessible Web Portfolio for Sanjaya Lakshan",
   "dependencies": {
     "@dimforge/rapier3d": "^0.19.3",
     "@gltf-transform/cli": "^4.1.0",

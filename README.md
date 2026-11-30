@@ -1,151 +1,72 @@
-# Folio 2025
+# Sanjaya Lakshan — Interactive 3D & Accessible Portfolio
 
-![image info](./static/social/share-image.png)
+An interactive 3D driving world and accessible classic web portfolio built with Three.js (TSL / WebGL), Rapier3D physics, Howler.js audio, GSAP animations, and Vite 8. Based on Bruno Simon's open-source Folio 2025 engine (MIT License).
 
 ## Setup
 
-Create `.env` file based on `.env.example`
+Create a `.env` file based on `.env.example`, then install dependencies and start the development server on port `3000`:
 
-Download and install [Node.js](https://nodejs.org/en/download/) then run this followed commands:
-
-``` bash
+```bash
 # Install dependencies
-npm install --force
+npm install
 
-# Serve at localhost:1234
+# Serve at http://localhost:3000
 npm run dev
 
 # Build for production in the dist/ directory
 npm run build
+
+# Preview the production build on port 3000
+npm run preview
 ```
 
-## Game loop
+## Verification Scripts
 
-#### 0
+```bash
+# Static syntax and asset verification
+npm run typecheck
+npm run lint
+npm test
+```
 
-- Time
-- Inputs
+## Camera System (`sources/Game/View.js`)
 
-#### 1
+Four switchable camera modes are integrated into the world HUD, keyboard (`C`), gamepad (`R3` right-stick press), and mobile camera toggle:
 
-- Player:pre-physics (Inputs)
+- **CHASE** (`1`): Default third-person follow camera with smooth focus easing, drift/turn offset, and terrain collision awareness.
+- **FIRST PERSON** (`2`): Forward hood/brow driving camera positioned clear of the vehicle chassis, with horizon stabilization, steering yaw/roll, acceleration/braking pitch, and suspension jump damping.
+- **EAGLE EYE** (`3`): Elevated slight-perspective top-down camera displaying the vehicle, nearby roads, environment, and driving direction with wheel/pinch zoom.
+- **FREE ORBIT** (`4`): Interactive `CameraControls` free exploration camera with terrain height and static collider clamping.
 
-#### 2
+## Controls
 
-- PhysicalVehicle:pre-physics (Player:pre-physics)
+- **Drive**: `W A S D` or Arrow keys, mobile touch controls, or Gamepad triggers/left stick
+- **Boost / Drift**: `Shift` (boost), `Space` (brake / handbrake)
+- **Jump / Respawn**: `B` (jump / honk), `R` (respawn)
+- **Switch Camera**: `C` key, HUD camera selector, Mobile camera button, or Gamepad `R3`
+- **Classic Reader Mode**: Click **Classic Site** in the top navigation bar or open any menu section
 
-#### 3
+## Game Loop
 
-- Physics
+1. `Time`, `Inputs`
+2. `Player:pre-physics`
+3. `PhysicalVehicle:pre-physics`
+4. `Physics` (Rapier3D)
+5. `PhysicsWireframe`, `Objects`
+6. `PhysicalVehicle:post-physics`
+7. `Player:post-physics`
+8. `View` (Camera system & terrain collision checks)
+9. `Intro`, `DayCycles`, `YearCycles`, `Weather`, `Zones`, `VisualVehicle`
+10. `Wind`, `Lighting`, `Tornado`, `InteractivePoints`, `Tracks`
+11. `Area++`, `Foliage`, `Fog`, `Reveal`, `Terrain`, `Trails`, `Floor`, `Grass`, `Leaves`, `RainLines`, `Snow`, `WaterSurface`, world objects
+12. `InstancedGroup`, `Audio`, `Notifications`, `Title`, `Rendering`, `Monitoring`
 
-#### 4
+## Asset Compression
 
-- PhysicsWireframe (Physics)
-- Objects (Physics)
+Run `npm run compress` to compress GLB assets and UI textures into `static/` using `gltf-transform` and `toktx` (`etc1s --qlevel 255`) while preserving uncompressed originals.
 
-#### 5
+## License & Attributions
 
-- PhysicalVehicle:post-physics (Player:pre-physics)
-
-#### 6
-
-- Player:post-physics (Physics, PhysicalVehicle:post-physics)
-
-#### 7
-
-- View (Inputs, Player:post-physics)
-
-#### 8
-
-- Intro
-- DayCycles
-- YearCycles
-- Weather (DayCycles, YearCycles)
-- Zones (Player:post-physics)
-- VisualVehicle (PhysicalVehicle:post-physics, Inputs, Player:post-physics, View)
-
-#### 9
-
-- Wind (Weather)
-- Lighting (DayCycles, View)
-- Tornado (DayCycles, PhysicalVehicle)
-- InteractivePoints (Player:post-physics)
-- Tracks (VisualVehicle)
-
-#### 10
-
-- Area++ (View, PhysicalVehicle:post-physics, Player:post-physics, Wind)
-- Foliage (VisualVehicle, View)
-- Fog (View)
-- Reveal (DayCycles)
-- Terrain (Tracks)
-- Trails (PhysicalVehicle)
-- Floor (View)
-- Grass (View, Wind)
-- Leaves (View, PhysicalVehicle)
-- Lightnings (View, Weather)
-- RainLines (View, Weather, Reveal)
-- Snow (View, Weather, Reveal, Tracks)
-- VisualTornado (Tornado)
-- WaterSurface (Weather, View)
-- Benches (Objects)
-- Bricks (Objects)
-- ExplosiveCrates (Objects)
-- Fences (Objects)
-- Lanterns (Objects)
-- Whispers (Player)
-
-#### 13
-
-- InstancedGroup (Objects, [SpecificObjects])
-
-#### 14
-
-- Audio (View, Objects)
-- Notifications
-- Title (PhysicalVehicle:post-physics)
-
-#### 998
-
-- Rendering
-
-#### 999
-
-- Monitoring
-
-## Blender
-
-### Export
-
-- Mute the palette texture node (loaded and set in Three.js `Material` directly)
-- Use corresponding export presets
-- Don't use compression (will be done later)
-
-### Compress
-
-Run `npm run compress`
-
-Will do the following
-
-#### GLB
-
-- Traverses the `static/` folder looking for glb files (ignoring already compressed files)
-- Compresses embeded texture with `etc1s --quality 255` (lossy, GPU friendly)
-- Generates new files to preserve originals
-
-#### Texture files
-
-- Traverses the `static/` folder looking for `png|jpg` files (ignoring non-model related folders)
-- Compresses with default preset to `--encode etc1s --qlevel 255` (lossy, GPU friendly) or specific preset according to path
-- Generates new files to preserve originals
-
-#### UI files
-
-- Traverses the `static/ui.` folder looking for `png|jpg` files
-- Compresses to WebP
-
-#### Resources
-
-- https://gltf-transform.dev/cli
-- https://github.com/KhronosGroup/KTX-Software?tab=readme-ov-file
-- https://github.khronos.org/KTX-Software/ktxtools/toktx.html
+- Portfolio engine & original 3D world architecture: Copyright (c) 2025 Bruno Simon — [MIT License](./license.md)
+- Music tracks under `static/sounds/musics/`: Kounine — CC0 (`static/sounds/musics/license.md`)
+- Portfolio identity, projects, and copy: Gunasirige Sanjaya Lakshan Rajapaksha (`sanjayalasnan327@gmail.com`)

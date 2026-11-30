@@ -74,8 +74,16 @@ async function runDesktopAndMobileChecks()
                 consoleErrors.push(msg.text())
         })
 
+        // Support deterministic Gamepad R3 input testing
+        await page.addInitScript(() =>
+        {
+            window.__mockGamepad = null
+            const origGetGamepads = navigator.getGamepads?.bind(navigator)
+            navigator.getGamepads = () => (window.__mockGamepad ? [ window.__mockGamepad ] : (origGetGamepads ? origGetGamepads() : []))
+        })
+
         await page.goto(PREVIEW_URL, { waitUntil: 'domcontentloaded' })
-        await page.waitForFunction(() => Boolean(window.game && window.game.portfolioUI && window.game.world?.areas?.landing), { timeout: 30000 })
+        await page.waitForFunction(() => Boolean(window.game && window.game.portfolioUI && window.game.world?.areas?.landing && window.game.world?.visualVehicle?.parts?.chassis && window.game.physicalVehicle), { timeout: 30000 })
         await page.waitForTimeout(800)
 
         // Check Canvas & 3D Scene / Workstation / Reveal readiness
@@ -106,6 +114,152 @@ async function runDesktopAndMobileChecks()
         assert.ok(sceneCheck.stationMeshes >= 15, '3D sanjayaWorkspaceStation should contain full workstation meshes')
         assert.equal(sceneCheck.hasSanLetters, true, '3D SANJAYA letters should exist in Three.js scene')
         assert.equal(sceneCheck.revealReady, true, 'Reveal controller should be initialized')
+
+        // Check restored Bruno Simon vehicle GLB hierarchy & camera default mode
+        const vehicleCheck = await page.evaluate(() =>
+        {
+            const vv = window.game.world.visualVehicle
+            const pv = window.game.physicalVehicle
+            const parts = vv?.parts || {}
+            return {
+                hasChassis: Boolean(parts.chassis),
+                hasBodyPainted: Boolean(parts.bodyPainted),
+                hasBlinkerLeft: Boolean(parts.blinkerLeft),
+                hasBlinkerRight: Boolean(parts.blinkerRight),
+                hasStopLights: Boolean(parts.stopLights),
+                hasBackLights: Boolean(parts.backLights),
+                wheelCount: vv?.wheels?.items?.length || 0,
+                hasCells: Boolean(parts.cell1 && parts.cell2 && parts.cell3),
+                hasEnergy: Boolean(parts.energy),
+                hasPhysics: Boolean(pv?.chassis?.physical?.body),
+                defaultCameraMode: window.game.view.mode
+            }
+        })
+        console.log('Vehicle & camera audit:', vehicleCheck)
+        assert.equal(vehicleCheck.hasChassis, true, 'Vehicle chassis part required')
+        assert.equal(vehicleCheck.hasBodyPainted, true, 'Vehicle bodyPainted part required')
+        assert.equal(vehicleCheck.hasBlinkerLeft, true, 'Vehicle blinkerLeft part required')
+        assert.equal(vehicleCheck.hasBlinkerRight, true, 'Vehicle blinkerRight part required')
+        assert.equal(vehicleCheck.hasStopLights, true, 'Vehicle stopLights part required')
+        assert.equal(vehicleCheck.hasBackLights, true, 'Vehicle backLights part required')
+        assert.equal(vehicleCheck.wheelCount, 4, 'Vehicle must have 4 wheel instances')
+        assert.equal(vehicleCheck.hasCells, true, 'Vehicle battery cells required')
+        assert.equal(vehicleCheck.hasEnergy, true, 'Vehicle energy indicator required')
+        assert.equal(vehicleCheck.hasPhysics, true, 'Rapier vehicle body required')
+        assert.equal(vehicleCheck.defaultCameraMode, 1, 'Default camera mode must be CHASE (1)')
+
+        // Verify C key cycles through CHASE(1) -> FIRST PERSON(2) -> EAGLE EYE(3) -> FREE ORBIT(4) -> CHASE(1)
+        for(const expectedMode of [ 2, 3, 4, 1 ])
+        {
+            await page.keyboard.press('c')
+            await page.waitForTimeout(200)
+            const mode = await page.evaluate(() => window.game.view.mode)
+            assert.equal(mode, expectedMode, `C key must cycle camera to mode ${expectedMode}`)
+        }
+
+        const modeEntries = [
+            { id: 1, key: 'chase' },
+            { id: 2, key: 'firstPerson' },
+            { id: 3, key: 'eagleEye' },
+            { id: 4, key: 'free' }
+        ]
+
+        // Verify HUD camera selector buttons
+        for(const entry of [ modeEntries[1], modeEntries[2], modeEntries[3], modeEntries[0] ])
+        {
+            await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click()
+            await page.waitForTimeout(200)
+            const mode = await page.evaluate(() => window.game.view.mode)
+            assert.equal(mode, entry.id, `HUD button must switch camera to mode ${entry.key}`)
+        }
+
+        // Verify Gamepad R3 switches camera
+        await page.evaluate(() =>
+        {
+            const buttons = Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 }))
+            buttons[11] = { pressed: true, touched: true, value: 1 }
+            window.__mockGamepad = { id: 'Mock Pad', index: 0, connected: true, mapping: 'standard', axes: [ 0, 0, 0, 0 ], buttons }
+        })
+        await page.waitForTimeout(200)
+        const modeAfterR3 = await page.evaluate(() =>
+        {
+            window.__mockGamepad = null
+            return window.game.view.mode
+        })
+        assert.equal(modeAfterR3, 2, 'Gamepad R3 must cycle camera mode')
+
+        // Enter active driving mode ('wandering') via real user input once introStart is bound
+        await page.waitForFunction(() => window.game.inputs.actions.has('introStart') || window.game.inputs.filters.has('wandering'), { timeout: 10000 })
+        if(!await page.evaluate(() => window.game.inputs.filters.has('wandering')))
+        {
+            await page.keyboard.press('Enter')
+            await page.waitForFunction(() => window.game.inputs.filters.has('wandering'), { timeout: 10000 })
+        }
+
+        // Test live driving (forward, steering, brake, reverse, jump) in all 4 camera modes
+        const drivingStats = []
+        for(const entry of modeEntries)
+        {
+            const modeId = entry.id
+            await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click()
+            await page.waitForTimeout(700)
+
+            const startState = await page.evaluate(() =>
+            {
+                const pv = window.game.physicalVehicle
+                return { vx: pv.position.x, vy: pv.position.y, vz: pv.position.z }
+            })
+
+            await page.keyboard.down('KeyW')
+            await page.waitForTimeout(500)
+            await page.keyboard.down('KeyA')
+            await page.waitForTimeout(350)
+            await page.keyboard.up('KeyA')
+            await page.keyboard.up('KeyW')
+
+            const midState = await page.evaluate(() =>
+            {
+                const pv = window.game.physicalVehicle
+                const cam = window.game.view.camera
+                const floorH = window.game.world.floor.getHeightAt(cam.position.x, cam.position.z)
+                return {
+                    vx: pv.position.x,
+                    vy: pv.position.y,
+                    vz: pv.position.z,
+                    cx: cam.position.x,
+                    cy: cam.position.y,
+                    cz: cam.position.z,
+                    floorH,
+                    nan: Number.isNaN(cam.position.x) || Number.isNaN(cam.position.y) || Number.isNaN(cam.position.z)
+                }
+            })
+
+            await page.keyboard.down('Space')
+            await page.waitForTimeout(180)
+            await page.keyboard.up('Space')
+            await page.keyboard.down('KeyS')
+            await page.waitForTimeout(380)
+            await page.keyboard.up('KeyS')
+            await page.keyboard.press('KeyB')
+            await page.waitForTimeout(300)
+
+            const distMoved = Math.hypot(midState.vx - startState.vx, midState.vz - startState.vz)
+            assert.equal(midState.nan, false, `Camera coordinates must stay valid in mode ${modeId}`)
+            assert.ok(distMoved > 0.6, `Vehicle must drive forward in mode ${modeId} (moved ${distMoved.toFixed(2)})`)
+            if(midState.floorH !== null)
+                assert.ok(midState.cy >= midState.floorH + 0.15, `Camera must clear terrain height in mode ${modeId}`)
+            if(modeId === 2)
+                assert.ok(midState.cy >= midState.vy + 0.85, 'First-person camera must clear chassis roof')
+            if(modeId === 3)
+                assert.ok(midState.cy >= midState.vy + 20, 'Eagle-eye camera must remain elevated')
+
+            drivingStats.push({ modeId, distMoved: Number(distMoved.toFixed(2)), camY: Number(midState.cy.toFixed(2)) })
+        }
+        console.log('4-mode driving telemetry:', drivingStats)
+
+        // Test respawn / recovery (R key)
+        await page.keyboard.press('r')
+        await page.waitForTimeout(550)
 
         // Check HUD trigger & classic-nav layout (no overlap, no horizontal overflow)
         const layoutCheck = await page.evaluate(() =>
@@ -166,16 +320,25 @@ async function runDesktopAndMobileChecks()
             assert.ok(count >= 1 && count <= 11, `Category ${category} must filter cleanly (got ${count})`)
         }
         await page.locator('.js-portfolio-projects .js-project-filter[data-filter="all"]').click({ force: true })
+        await page.locator('.js-portfolio-projects .js-project-status-filter[data-status="In Development"]').click({ force: true })
+        const inDevCount = await page.locator('.js-portfolio-projects article.portfolio-card').count()
+        assert.ok(inDevCount >= 1 && inDevCount < 11, 'Status filter must narrow project cards cleanly')
+        await page.locator('.js-portfolio-projects .js-project-status-filter[data-status="all"]').click({ force: true })
         await page.locator('.js-portfolio-projects .js-project-search').fill('Granbell')
         const searchCount = await page.locator('.js-portfolio-projects article.portfolio-card').count()
         assert.equal(searchCount, 1, 'Search for Granbell should match 1 project')
         await page.locator('.js-portfolio-projects .js-project-search').fill('')
 
-        // Open Project Detail modal from card & close it
+        // Open Project Detail modal, test Next/Prev navigation & close it
         await page.locator('.js-portfolio-projects .js-open-project').first().click({ force: true })
         await page.waitForFunction(() => document.querySelector('.js-modal[data-name="project-detail"]')?.classList.contains('is-displayed'))
         const modalTitle = await page.locator('.js-portfolio-project-modal .title').textContent()
         assert.ok(modalTitle && modalTitle.trim().length > 3, 'Project detail modal must render project title')
+        await page.locator('.js-portfolio-project-modal .js-modal-next').click({ force: true })
+        const nextTitle = await page.locator('.js-portfolio-project-modal .title').textContent()
+        assert.notEqual(nextTitle, modalTitle, 'Modal Next button must navigate to the next project')
+        await page.locator('.js-portfolio-project-modal .js-modal-prev').click({ force: true })
+        assert.equal(await page.locator('.js-portfolio-project-modal .title').textContent(), modalTitle, 'Modal Prev button must return to previous project')
         await page.locator('.js-modal[data-name="project-detail"] .js-close').click({ force: true })
         await page.waitForTimeout(350)
 
@@ -234,6 +397,9 @@ async function runDesktopAndMobileChecks()
         await page.waitForFunction(() => document.documentElement.classList.contains('is-portfolio-reader'))
         const readerProjects = await page.locator('#accessible-portfolio article.portfolio-card').count()
         assert.equal(readerProjects, 11, 'Reader View must render all 11 projects')
+        await page.locator('#accessible-portfolio .js-copy-email').first().click({ force: true })
+        const copyFeedback = await page.locator('#accessible-portfolio .js-copy-status').first().textContent()
+        assert.ok(copyFeedback && copyFeedback.toLowerCase().includes('copied'), 'Copy Email button must confirm action')
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => !document.documentElement.classList.contains('is-portfolio-reader'))
 
@@ -265,7 +431,20 @@ async function runDesktopAndMobileChecks()
         assert.equal(mobileCheck.overflow, false, 'Mobile layout must have zero horizontal overflow')
         assert.ok(mobileCheck.dpr <= 1.5, `Mobile DPR must be capped <= 1.5 (got ${mobileCheck.dpr})`)
 
+        // Mobile camera button toggle
+        assert.equal(await mobilePage.locator('.js-camera-mobile-btn').isVisible(), true, 'Mobile camera button must be visible on touch viewports')
+        const mobileModeBefore = await mobilePage.evaluate(() => window.game.view.mode)
+        await mobilePage.locator('.js-camera-mobile-btn').click({ force: true })
+        await mobilePage.waitForTimeout(200)
+        assert.notEqual(await mobilePage.evaluate(() => window.game.view.mode), mobileModeBefore, 'Mobile camera button must cycle camera mode')
+
         await mobilePage.evaluate(() => { window.game.rendering.paused = true })
+        const mobileNavToggle = mobilePage.locator('.js-classic-mobile-toggle')
+        if(await mobileNavToggle.isVisible())
+        {
+            await mobileNavToggle.click({ force: true })
+            await mobilePage.waitForFunction(() => document.querySelector('.js-classic-nav-links')?.classList.contains('is-mobile-open'))
+        }
         await mobilePage.locator('.js-classic-nav-btn[data-tab="projects"]').click({ force: true })
         await mobilePage.waitForFunction(() => document.querySelector('.js-menu')?.classList.contains('is-displayed'))
         assert.equal(await mobilePage.locator('.js-portfolio-projects article.portfolio-card').count(), 11)

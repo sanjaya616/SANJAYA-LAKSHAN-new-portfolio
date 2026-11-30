@@ -53,10 +53,10 @@
         <header class="js-classic-nav classic-nav" role="banner">
             <a href="#accessible-portfolio" class="skip-portfolio-link js-open-reader-focus">Skip to portfolio text</a>
             <button type="button" class="classic-brand js-classic-nav-btn" data-tab="home" aria-label="Sanjaya Lakshan — About">
-                <span class="brand-dot" aria-hidden="true"></span>
+                <span class="brand-mark" aria-hidden="true">SL</span>
                 <span>SANJAYA LAKSHAN</span>
             </button>
-            <nav class="classic-nav-links" aria-label="Portfolio sections">
+            <nav class="classic-nav-links js-classic-nav-links" aria-label="Portfolio sections">
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="home">About</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="projects">Projects</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="skills">Skills</button>
@@ -66,9 +66,23 @@
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="guide">Quick Guide</button>
             </nav>
             <div class="classic-nav-utils">
-                <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Classic Reader view">Reader View</button>
+                <button type="button" class="classic-mobile-nav-btn js-classic-mobile-toggle" aria-expanded="false" aria-label="Toggle navigation sections">Sections</button>
+                <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Classic Website view">Classic Site</button>
             </div>
         </header>
+
+        <!-- HUD Camera Selector (Desktop/Gamepad & Mobile quick switch) -->
+        <div class="js-camera-selector camera-selector" role="group" aria-label="Camera modes">
+            <span class="camera-selector-tag" aria-hidden="true">CAM [C]</span>
+            <button type="button" class="camera-mode-btn js-camera-mode-btn is-active" data-camera-mode="chase" aria-pressed="true">CHASE</button>
+            <button type="button" class="camera-mode-btn js-camera-mode-btn" data-camera-mode="firstPerson" aria-pressed="false">FIRST PERSON</button>
+            <button type="button" class="camera-mode-btn js-camera-mode-btn" data-camera-mode="eagleEye" aria-pressed="false">EAGLE EYE</button>
+            <button type="button" class="camera-mode-btn js-camera-mode-btn" data-camera-mode="free" aria-pressed="false">FREE ORBIT</button>
+        </div>
+        <button type="button" class="js-camera-mobile-btn camera-mobile-btn" aria-label="Camera: CHASE. Tap to switch camera view">
+            <span class="camera-mobile-icon" aria-hidden="true">CAM</span>
+            <span class="js-camera-mobile-label camera-mobile-label">CHASE</span>
+        </button>
 
         <!-- Touch buttons -->
         <div class="js-touch-buttons touch-buttons">
@@ -522,7 +536,11 @@
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">LEFT CLICK (DRAG)</span></td>
-                                                            <td>Move camera</td>
+                                                            <td>Move / orbit camera</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td><span class="key">C</span></td>
+                                                            <td>Switch camera (Chase / 1st Person / Eagle / Orbit)</td>
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">H</span></td>
@@ -549,6 +567,10 @@
                                                         <tr>
                                                             <td><span class="key">Tap (on the car)</span></td>
                                                             <td>Jump</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td><span class="key">Camera button</span></td>
+                                                            <td>Switch camera view</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>
@@ -624,7 +646,7 @@
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">Joystick Right (press)</span></td>
-                                                            <td>Zoom in/out</td>
+                                                            <td>Switch camera view</td>
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">Select</span></td>

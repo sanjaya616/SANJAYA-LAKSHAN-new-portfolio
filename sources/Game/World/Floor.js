@@ -138,6 +138,9 @@ export class Floor
             heights[index] = y
         }
 
+        this.heights = heights
+        this.heightRowsCount = rowsCount
+
         const object = this.game.objects.add(
             null,
             {
@@ -150,6 +153,31 @@ export class Floor
             }
         )
         this.physical = object.physical
+    }
+
+    getHeightAt(x, z)
+    {
+        if(!this.heights || !this.heightRowsCount)
+            return 0
+
+        const halfExtent = this.game.terrain.size * 0.5
+        const maxIndex = this.heightRowsCount - 1
+        const u = Math.max(0, Math.min(1, (x / (halfExtent * 2)) + 0.5)) * maxIndex
+        const v = Math.max(0, Math.min(1, (z / (halfExtent * 2)) + 0.5)) * maxIndex
+
+        const ix = Math.min(maxIndex - 1, Math.floor(u))
+        const iz = Math.min(maxIndex - 1, Math.floor(v))
+        const tx = u - ix
+        const tz = v - iz
+
+        const h00 = this.heights[iz + ix * this.heightRowsCount]
+        const h10 = this.heights[iz + (ix + 1) * this.heightRowsCount]
+        const h01 = this.heights[(iz + 1) + ix * this.heightRowsCount]
+        const h11 = this.heights[(iz + 1) + (ix + 1) * this.heightRowsCount]
+
+        const hx0 = h00 + (h10 - h00) * tx
+        const hx1 = h01 + (h11 - h01) * tx
+        return hx0 + (hx1 - hx0) * tz
     }
 
     setBedRock()
