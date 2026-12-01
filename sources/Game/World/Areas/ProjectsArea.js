@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu'
 import { Game } from '../../Game.js'
 import { InteractivePoints } from '../../InteractivePoints.js'
 import gsap from 'gsap'
-import projectsData from '../../../data/projects.js'
+import { portfolioStore, sanitizeHref } from '../../../services/portfolioStore.js'
 import { TextCanvas } from '../../TextCanvas.js'
 import { add, color, float, Fn, If, luminance, mix, mul, normalWorld, positionGeometry, sin, step, texture, uniform, uv, vec3, vec4 } from 'three/tsl'
 import { Inputs } from '../../Inputs/Inputs.js'
@@ -56,12 +56,40 @@ export class ProjectsArea extends Area
 
         this.changeProject(0, ProjectsArea.DIRECTION_NEXT, false, true)
 
+        portfolioStore.subscribe(() =>
+        {
+            if(this.state === ProjectsArea.STATE_CLOSED)
+            {
+                const projectsList = this.getProjects()
+                const idx = Math.min(this.navigation.index, Math.max(0, projectsList.length - 1))
+                this.changeProject(idx, ProjectsArea.DIRECTION_NEXT, true, true)
+            }
+        })
+
         // Debug
         if(this.game.debug.active)
         {
             this.debugPanel.addButton({ title: 'open', label: 'open' }).on('click', () => { this.open() })
             this.debugPanel.addButton({ title: 'close', label: 'close' }).on('click', () => { this.close() })
         }
+    }
+
+    getProjects()
+    {
+        return portfolioStore.projects?.length ? portfolioStore.projects : []
+    }
+
+    getProjectImages(project)
+    {
+        if(!project)
+            return []
+        if(Array.isArray(project.media) && project.media.length)
+            return project.media.map(m => m.imageUrl).filter(Boolean)
+        if(Array.isArray(project.images) && project.images.length)
+            return project.images.map(name => (name.startsWith('/') ? name : `/projects/images/${name}`))
+        if(project.coverImageUrl)
+            return [ project.coverImageUrl ]
+        return [ '/projects/images/pms-pos-1.png' ]
     }
 
     setSounds()
@@ -420,7 +448,8 @@ export class ProjectsArea extends Area
                 this.images.init(key)
 
             // Current image => Reveal
-            if(this.navigation.current.images[this.images.index] === key)
+            const currentImages = this.getProjectImages(this.navigation.current)
+            if(currentImages[this.images.index] === key)
             {
                 const resource = this.images.getResourceAndLoad(key)
                 this.images.textureNew.copy(resource.texture)
@@ -434,8 +463,13 @@ export class ProjectsArea extends Area
         // Load sibling
         this.images.loadSibling = () =>
         {
+            const projectsList = this.getProjects()
+            if(!projectsList.length)
+                return
+
             let projectIndex = this.navigation.index
             let imageIndex = this.images.index
+            const currentImages = this.getProjectImages(this.navigation.current)
 
             if(this.images.direction === ProjectsArea.DIRECTION_PREVIOUS)
                 imageIndex -= 1
@@ -447,28 +481,31 @@ export class ProjectsArea extends Area
                 projectIndex -= 1
 
                 if(projectIndex < 0)
-                    projectIndex = projectsData.length - 1
+                    projectIndex = projectsList.length - 1
 
-                imageIndex = projectsData[projectIndex].images.length - 1
+                const prevImages = this.getProjectImages(projectsList[projectIndex])
+                imageIndex = Math.max(0, prevImages.length - 1)
             }
-            else if(imageIndex > this.navigation.current.images.length - 1)
+            else if(imageIndex > currentImages.length - 1)
             {
                 projectIndex += 1
 
-                if(projectIndex > projectsData.length - 1)
+                if(projectIndex > projectsList.length - 1)
                     projectIndex = 0
 
                 imageIndex = 0
             }
 
-            const key = projectsData[projectIndex].images[imageIndex]
-            const resource = this.images.getResourceAndLoad(key)
+            const siblingImages = this.getProjectImages(projectsList[projectIndex])
+            const key = siblingImages[imageIndex]
+            if(key)
+                this.images.getResourceAndLoad(key)
         }
 
         // Get resource and load
         this.images.getResourceAndLoad = (key) =>
         {
-            const path = `projects/images/${key}`
+            const path = key.startsWith('/') ? key : `/projects/images/${key}`
             
             // Try to retrieve resource
             let resource = this.images.resources.get(key)
@@ -479,7 +516,7 @@ export class ProjectsArea extends Area
                 resource = {}
                 resource.loaded = false
 
-                const loaderType = key.endsWith('.ktx') ? 'textureKtx' : 'texture'
+                const loaderType = path.endsWith('.ktx') ? 'textureKtx' : 'texture'
                 const loader = this.game.resourcesLoader.getLoader(loaderType)
 
                 loader.load(
@@ -514,7 +551,10 @@ export class ProjectsArea extends Area
             this.images.direction = direction
 
             // Get resource
-            const key = this.navigation.current.images[this.images.index]
+            const currentImages = this.getProjectImages(this.navigation.current)
+            const key = currentImages[this.images.index] || currentImages[0]
+            if(!key)
+                return
             const resource = this.images.getResourceAndLoad(key)
 
             if(resource.loaded)
@@ -649,10 +689,11 @@ export class ProjectsArea extends Area
         // Update
         this.pagination.update = () =>
         {
+            const currentImages = this.getProjectImages(this.navigation.current)
             let i = 0
             for(const item of this.pagination.items)
             {
-                if(i <= this.navigation.current.images.length - 1)
+                if(i <= currentImages.length - 1)
                 {
                     if(!item.visible)
                     {
@@ -680,7 +721,7 @@ export class ProjectsArea extends Area
                 i++
             }
 
-            const offset = - (this.navigation.current.images.length - 1) * this.pagination.inter / 2
+            const offset = - (Math.max(1, currentImages.length) - 1) * this.pagination.inter / 2
             gsap.to(this.pagination.group.position, { x: offset, duration: 0.5, ease: 'power1.inOut', overwrite: true, onComplete: () =>
             {
                 for(const item of this.pagination.items)
@@ -1025,8 +1066,14 @@ export class ProjectsArea extends Area
 
                 gsap.to(this.url.inner.rotation, { x: Math.PI * 2 * rotationDirection, duration: 1, delay: 0, ease: 'back.out(2)', overwrite: true })
 
-                const urlLabel = this.navigation.current.url
-                    ? this.navigation.current.url.replace(/https?:\/\//, '')
+                const safeUrl = sanitizeHref(
+                    this.navigation.current.liveUrl ||
+                    this.navigation.current.repoUrl ||
+                    this.navigation.current.docsUrl ||
+                    this.navigation.current.url
+                )
+                const urlLabel = safeUrl
+                    ? safeUrl.replace(/https?:\/\//, '')
                     : 'View Project Details'
                 this.url.textCanvas.updateText(urlLabel)
 
@@ -1039,10 +1086,16 @@ export class ProjectsArea extends Area
         // Open
         this.url.open = () =>
         {
-            if(this.navigation.current.url)
+            const safeUrl = sanitizeHref(
+                this.navigation.current.liveUrl ||
+                this.navigation.current.repoUrl ||
+                this.navigation.current.docsUrl ||
+                this.navigation.current.url
+            )
+            if(safeUrl)
             {
                 const anchor = document.createElement('a')
-                anchor.href = this.navigation.current.url
+                anchor.href = safeUrl
                 anchor.target = '_blank'
                 anchor.rel = 'noopener noreferrer'
                 anchor.click()
@@ -1470,7 +1523,8 @@ export class ProjectsArea extends Area
 
     next()
     {
-        if(this.images.index < this.navigation.current.images.length - 1)
+        const currentImages = this.getProjectImages(this.navigation.current)
+        if(this.images.index < currentImages.length - 1)
             this.nextImage()
         else
             this.nextProject()
@@ -1498,19 +1552,23 @@ export class ProjectsArea extends Area
 
     changeProject(index = 0, direction = ProjectsArea.DIRECTION_NEXT, firstImage = false, silent = false)
     {
+        const projectsList = this.getProjects()
+        if(!projectsList.length)
+            return
+
         // Loop index
         let loopIndex = index
 
-        if(loopIndex > projectsData.length - 1)
+        if(loopIndex > projectsList.length - 1)
             loopIndex = 0
         else if(loopIndex < 0)
-            loopIndex = projectsData.length - 1
+            loopIndex = projectsList.length - 1
 
         // Save
         this.navigation.index = loopIndex
-        this.navigation.current = projectsData[this.navigation.index]
-        this.navigation.previous = projectsData[(this.navigation.index - 1) < 0 ? projectsData.length - 1 : this.navigation.index - 1]
-        this.navigation.next = projectsData[(this.navigation.index + 1) % projectsData.length]
+        this.navigation.current = projectsList[this.navigation.index]
+        this.navigation.previous = projectsList[(this.navigation.index - 1) < 0 ? projectsList.length - 1 : this.navigation.index - 1]
+        this.navigation.next = projectsList[(this.navigation.index + 1) % projectsList.length]
 
         // Update components
         this.attributes.update()
@@ -1520,11 +1578,12 @@ export class ProjectsArea extends Area
         this.distinctions.update()
 
         // Change image
+        const currentImages = this.getProjectImages(this.navigation.current)
         let imageIndex = null
         if(firstImage)
             imageIndex = 0
         else
-            imageIndex = direction === ProjectsArea.DIRECTION_NEXT ? 0 : this.navigation.current.images.length - 1
+            imageIndex = direction === ProjectsArea.DIRECTION_NEXT ? 0 : Math.max(0, currentImages.length - 1)
 
         // Sound
         if(!silent)

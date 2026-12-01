@@ -43,9 +43,39 @@ export class Reveal
         this.game.ticker.events.on('tick', this.update, 10)
     }
 
+    bindSkipButton(skipFn)
+    {
+        const skipBtn = document.querySelector('.js-skip-intro')
+        if(!skipBtn)
+            return
+
+        skipBtn.classList.add('is-visible')
+        const handler = () =>
+        {
+            skipBtn.removeEventListener('click', handler)
+            skipBtn.classList.remove('is-visible')
+            skipFn()
+        }
+        this._skipHandler = handler
+        this._skipBtn = skipBtn
+        skipBtn.addEventListener('click', handler)
+    }
+
+    clearSkipButton()
+    {
+        if(this._skipBtn)
+        {
+            if(this._skipHandler)
+                this._skipBtn.removeEventListener('click', this._skipHandler)
+            this._skipBtn.classList.remove('is-visible')
+            this._skipHandler = null
+        }
+    }
+
     updateStep(step)
     {
-        const speedMultiplier = location.hash.match(/skip/i) ? 4 : 1
+        const reducedMotion = Boolean(this.game.quality?.reducedMotion)
+        const speedMultiplier = (location.hash.match(/skip/i) || reducedMotion) ? 4 : 1
 
         // Step 0
         if(step === 0)
@@ -63,7 +93,7 @@ export class Reveal
                     this.distance,
                     {
                         value: 3.5,
-                        ease: 'back.out(1.7)',
+                        ease: reducedMotion ? 'power1.out' : 'back.out(1.7)',
                         duration: 2 / speedMultiplier,
                         overwrite: true,
                     }
@@ -77,38 +107,44 @@ export class Reveal
                     this.game.view.zoom,
                     {
                         baseRatio: 0.3,
-                        // smoothedRatio: 0.4,
                         ease: 'power1.inOut',
                         duration: 1.25 / speedMultiplier,
                         overwrite: true,
                     }
                 )
 
-                // Intro loader => Show label and sound button
+                // Intro loader => Show SANJAYA LAKSHAN nameplate, control label, and sound button
+                this.game.world.intro.setNameplate()
                 this.game.world.intro.setText()
                 this.game.world.intro.setSoundButton()
-                this.game.ticker.wait(1, () =>
+                this.game.ticker.wait(reducedMotion ? 0.1 : 0.65, () =>
                 {
-                    this.game.world.intro.showLabel()
+                    if(this.game.world.intro)
+                        this.game.world.intro.showLabel()
                 })
 
                 // Cherry trees
                 if(this.game.world.cherryTrees)
                     this.game.world.cherryTrees.leaves.seeThroughMultiplier = 0.5
 
-                // Click
+                // Click or skip
                 if(location.hash.match(/skip/i))
                 {
                     this.updateStep(1)
                 }
                 else
                 {
+                    let started = false
                     // Next function
                     const next = () =>
                     {
-                        this.updateStep(1)
+                        if(started)
+                            return
+                        started = true
+                        this.clearSkipButton()
                         this.game.inputs.events.off('introStart', inputCallback)
                         this.game.rayCursor.removeIntersect(intersect)
+                        this.updateStep(1)
                     }
 
                     // Input callback
@@ -117,7 +153,9 @@ export class Reveal
                         next()
                     }
 
-                    // Intsect
+                    this.bindSkipButton(next)
+
+                    // Intersect
                     const position = this.position.clone()
                     position.y = 0
                     
@@ -140,14 +178,14 @@ export class Reveal
                         { name: 'introStart', categories: [ 'intro' ], keys: [ 'Gamepad.cross', 'Keyboard.Enter', 'Keyboard.ArrowUp', 'Keyboard.ArrowDown', 'Keyboard.KeyW', 'Keyboard.KeyD' ] },
                     ])
 
-            // { name: 'forward',               categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.ArrowUp', 'Keyboard.KeyW', 'Gamepad.up', 'Gamepad.r2' ] },
-            // { name: 'right',                 categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.ArrowRight', 'Keyboard.KeyD', 'Gamepad.right' ] },
                     this.game.inputs.events.on('introStart', inputCallback)
                 }
             })
         }
         else if(step === 1)
         {
+            this.clearSkipButton()
+
             // Audio
             this.game.audio.init()
             this.sound.play()
@@ -157,7 +195,7 @@ export class Reveal
                 this.distance,
                 {
                     value: 30,
-                    ease: 'back.in(1.3)',
+                    ease: reducedMotion ? 'power1.out' : 'back.in(1.3)',
                     duration: 2 / speedMultiplier,
                     overwrite: true,
                     onComplete: () =>
@@ -183,8 +221,7 @@ export class Reveal
                 this.game.view.zoom,
                 {
                     baseRatio: 0,
-                    // smoothedRatio: 0,
-                    ease: 'back.in(1.5)',
+                    ease: reducedMotion ? 'power1.out' : 'back.in(1.5)',
                     duration: 1.75 / speedMultiplier,
                     overwrite: true,
                     onComplete: () =>
@@ -210,6 +247,7 @@ export class Reveal
         }
         else if(step === 2)
         {
+            this.clearSkipButton()
             this.game.interactivePoints.recover()
             
             this.game.world.step(2)

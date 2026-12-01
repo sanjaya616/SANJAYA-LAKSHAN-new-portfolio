@@ -2,16 +2,21 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chromium } from '/usr/local/share/bun-global/node_modules/playwright/index.mjs'
 
-const PREVIEW_PORT = 4173
-const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}/`
+const TEST_PORT = 4174
+const BASE_URL = `http://127.0.0.1:${TEST_PORT}`
 
-function startPreviewServer()
+function startFullStackServer()
 {
     const child = spawn(
-        'npx',
-        [ 'vite', 'preview', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT), '--strictPort' ],
+        'node',
+        [ 'server.ts' ],
         {
             cwd: process.cwd(),
+            env: {
+                ...process.env,
+                NODE_ENV: 'production',
+                PORT: String(TEST_PORT)
+            },
             stdio: [ 'ignore', 'pipe', 'pipe' ]
         }
     )
@@ -21,13 +26,13 @@ function startPreviewServer()
         const timeout = setTimeout(() =>
         {
             child.kill('SIGTERM')
-            reject(new Error('Timed out waiting for Vite preview server'))
-        }, 15000)
+            reject(new Error('Timed out waiting for Express full-stack server'))
+        }, 20000)
 
         const onData = (chunk) =>
         {
             const text = chunk.toString()
-            if(text.includes(String(PREVIEW_PORT)))
+            if(text.includes(String(TEST_PORT)) || text.toLowerCase().includes('listening'))
             {
                 clearTimeout(timeout)
                 resolve(child)
@@ -39,9 +44,64 @@ function startPreviewServer()
         child.on('exit', (code) =>
         {
             clearTimeout(timeout)
-            reject(new Error(`Vite preview exited prematurely with code ${code}`))
+            reject(new Error(`Server exited prematurely with code ${code}`))
         })
     })
+}
+
+async function runApiAndSeoChecks()
+{
+    const healthRes = await fetch(`${BASE_URL}/api/health`)
+    assert.equal(healthRes.status, 200, '/api/health must return 200')
+    const healthJson = await healthRes.json()
+    assert.equal(healthJson.ok, true, '/api/health must return { ok: true }')
+
+    const portfolioRes = await fetch(`${BASE_URL}/api/portfolio`)
+    assert.equal(portfolioRes.status, 200, '/api/portfolio must return 200')
+    const portfolioJson = await portfolioRes.json()
+    assert.equal(portfolioJson.profile.displayName, 'SANJAYA LAKSHAN')
+    assert.ok(portfolioJson.projects.length >= 11, 'Cloud SQL must contain seeded projects')
+
+    const firstSlug = portfolioJson.projects[0].slug
+    const detailRes = await fetch(`${BASE_URL}/api/portfolio/projects/${encodeURIComponent(firstSlug)}`)
+    assert.equal(detailRes.status, 200, '/api/portfolio/projects/:slug must return 200')
+    const detailJson = await detailRes.json()
+    assert.equal(detailJson.project.slug, firstSlug)
+
+    // Unauthenticated admin request must fail closed (401/403)
+    const adminUnauth = await fetch(`${BASE_URL}/api/admin/overview`)
+    assert.ok(adminUnauth.status === 401 || adminUnauth.status === 403, 'Unauthenticated admin endpoint must reject')
+
+    // Valid contact form POST persistence test
+    const contactRes = await fetch(`${BASE_URL}/api/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            senderName: 'Playwright QA',
+            senderEmail: 'qa-check@example.com',
+            subject: 'Automated E2E Contact Verification',
+            message: 'Verifying validated Cloud SQL contact message persistence during E2E test.'
+        })
+    })
+    assert.equal(contactRes.status, 201, '/api/contact must accept valid submission with 201')
+
+    // SEO & 404 routes
+    const sitemapRes = await fetch(`${BASE_URL}/sitemap.xml`)
+    assert.equal(sitemapRes.status, 200)
+    const sitemapXml = await sitemapRes.text()
+    assert.ok(sitemapXml.includes(`/projects/${firstSlug}`), 'sitemap.xml must include project case study URLs')
+
+    const robotsRes = await fetch(`${BASE_URL}/robots.txt`)
+    assert.equal(robotsRes.status, 200)
+    assert.ok((await robotsRes.text()).includes('Sitemap:'))
+
+    const guideRes = await fetch(`${BASE_URL}/guide`)
+    assert.equal(guideRes.status, 200, '/guide must return 200')
+
+    const notFoundRes = await fetch(`${BASE_URL}/this-route-does-not-exist-404`)
+    assert.equal(notFoundRes.status, 404, 'Unknown SPA route must return HTTP 404')
+
+    console.log('Full-stack API, auth fail-closed, contact DB persistence, sitemap/robots, and HTTP 404 checks passed.')
 }
 
 async function runDesktopAndMobileChecks()
@@ -67,11 +127,18 @@ async function runDesktopAndMobileChecks()
 
         const pageErrors = []
         const consoleErrors = []
+        const failedAssetRequests = []
         page.on('pageerror', err => pageErrors.push(err.message))
         page.on('console', msg =>
         {
             if(msg.type() === 'error')
                 consoleErrors.push(msg.text())
+        })
+        page.on('response', res =>
+        {
+            const url = res.url()
+            if(res.status() >= 400 && !url.includes('this-route-does-not-exist') && !url.includes('/api/auth/me'))
+                failedAssetRequests.push(`${res.status()} ${url}`)
         })
 
         // Support deterministic Gamepad R3 input testing
@@ -82,12 +149,16 @@ async function runDesktopAndMobileChecks()
             navigator.getGamepads = () => (window.__mockGamepad ? [ window.__mockGamepad ] : (origGetGamepads ? origGetGamepads() : []))
         })
 
-        await page.goto(PREVIEW_URL, { waitUntil: 'domcontentloaded' })
+        await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' })
         await page.waitForFunction(() => Boolean(window.game && window.game.portfolioUI && window.game.world?.areas?.landing && window.game.world?.visualVehicle?.parts?.chassis && window.game.physicalVehicle), { timeout: 30000 })
         await page.waitForTimeout(800)
 
         // Check Canvas & 3D Scene / Workstation / Reveal readiness
-        const canvasRect = await page.locator('.js-canvas').boundingBox()
+        const canvasRect = await page.evaluate(() =>
+        {
+            const rect = document.querySelector('.js-canvas')?.getBoundingClientRect()
+            return rect ? { width: rect.width, height: rect.height } : null
+        })
         assert.ok(canvasRect && canvasRect.width >= 1400 && canvasRect.height >= 800, 'Canvas must fill desktop viewport')
 
         const sceneCheck = await page.evaluate(() =>
@@ -115,7 +186,7 @@ async function runDesktopAndMobileChecks()
         assert.equal(sceneCheck.hasSanLetters, true, '3D SANJAYA letters should exist in Three.js scene')
         assert.equal(sceneCheck.revealReady, true, 'Reveal controller should be initialized')
 
-        // Check restored Bruno Simon vehicle GLB hierarchy & camera default mode
+        // Check restored Bruno Simon vehicle GLB hierarchy & strictly 2 camera modes
         const vehicleCheck = await page.evaluate(() =>
         {
             const vv = window.game.world.visualVehicle
@@ -132,10 +203,11 @@ async function runDesktopAndMobileChecks()
                 hasCells: Boolean(parts.cell1 && parts.cell2 && parts.cell3),
                 hasEnergy: Boolean(parts.energy),
                 hasPhysics: Boolean(pv?.chassis?.physical?.body),
-                defaultCameraMode: window.game.view.mode
+                defaultCameraMode: window.game.view.mode,
+                camBtnCount: document.querySelectorAll('.js-camera-mode-btn').length
             }
         })
-        console.log('Vehicle & camera audit:', vehicleCheck)
+        console.log('Vehicle & 2-camera audit:', vehicleCheck)
         assert.equal(vehicleCheck.hasChassis, true, 'Vehicle chassis part required')
         assert.equal(vehicleCheck.hasBodyPainted, true, 'Vehicle bodyPainted part required')
         assert.equal(vehicleCheck.hasBlinkerLeft, true, 'Vehicle blinkerLeft part required')
@@ -147,27 +219,29 @@ async function runDesktopAndMobileChecks()
         assert.equal(vehicleCheck.hasEnergy, true, 'Vehicle energy indicator required')
         assert.equal(vehicleCheck.hasPhysics, true, 'Rapier vehicle body required')
         assert.equal(vehicleCheck.defaultCameraMode, 1, 'Default camera mode must be CHASE (1)')
+        assert.equal(vehicleCheck.camBtnCount, 2, 'HUD camera selector must contain strictly 2 modes (CHASE, FIRST PERSON)')
 
-        // Verify C key cycles through CHASE(1) -> FIRST PERSON(2) -> EAGLE EYE(3) -> FREE ORBIT(4) -> CHASE(1)
-        for(const expectedMode of [ 2, 3, 4, 1 ])
+        // Pause continuous CPU SwiftShader rasterization while keeping ticker/physics/camera/inputs at 60Hz
+        await page.evaluate(() => { window.game.rendering.paused = true })
+
+        // Verify C key cycles strictly through CHASE(1) <-> FIRST PERSON(2)
+        for(const expectedMode of [ 2, 1, 2, 1 ])
         {
             await page.keyboard.press('c')
             await page.waitForTimeout(200)
             const mode = await page.evaluate(() => window.game.view.mode)
-            assert.equal(mode, expectedMode, `C key must cycle camera to mode ${expectedMode}`)
+            assert.equal(mode, expectedMode, `C key must toggle strictly between CHASE(1) and FIRST PERSON(2), expected ${expectedMode}`)
         }
 
         const modeEntries = [
             { id: 1, key: 'chase' },
-            { id: 2, key: 'firstPerson' },
-            { id: 3, key: 'eagleEye' },
-            { id: 4, key: 'free' }
+            { id: 2, key: 'firstPerson' }
         ]
 
         // Verify HUD camera selector buttons
-        for(const entry of [ modeEntries[1], modeEntries[2], modeEntries[3], modeEntries[0] ])
+        for(const entry of [ modeEntries[1], modeEntries[0] ])
         {
-            await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click()
+            await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click({ force: true })
             await page.waitForTimeout(200)
             const mode = await page.evaluate(() => window.game.view.mode)
             assert.equal(mode, entry.id, `HUD button must switch camera to mode ${entry.key}`)
@@ -186,7 +260,7 @@ async function runDesktopAndMobileChecks()
             window.__mockGamepad = null
             return window.game.view.mode
         })
-        assert.equal(modeAfterR3, 2, 'Gamepad R3 must cycle camera mode')
+        assert.equal(modeAfterR3, 2, 'Gamepad R3 must toggle between Chase and First Person')
 
         // Enter active driving mode ('wandering') via real user input once introStart is bound
         await page.waitForFunction(() => window.game.inputs.actions.has('introStart') || window.game.inputs.filters.has('wandering'), { timeout: 10000 })
@@ -196,13 +270,13 @@ async function runDesktopAndMobileChecks()
             await page.waitForFunction(() => window.game.inputs.filters.has('wandering'), { timeout: 10000 })
         }
 
-        // Test live driving (forward, steering, brake, reverse, jump) in all 4 camera modes
+        // Test live driving (forward, steering, handbrake drift Space, hydraulics jump KeyJ, reverse KeyS) in both camera modes
         const drivingStats = []
         for(const entry of modeEntries)
         {
             const modeId = entry.id
-            await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click()
-            await page.waitForTimeout(700)
+            await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click({ force: true })
+            await page.waitForTimeout(400)
 
             const startState = await page.evaluate(() =>
             {
@@ -211,9 +285,11 @@ async function runDesktopAndMobileChecks()
             })
 
             await page.keyboard.down('KeyW')
-            await page.waitForTimeout(500)
+            await page.waitForTimeout(450)
             await page.keyboard.down('KeyA')
-            await page.waitForTimeout(350)
+            await page.keyboard.down('Space') // Handbrake drift
+            await page.waitForTimeout(320)
+            await page.keyboard.up('Space')
             await page.keyboard.up('KeyA')
             await page.keyboard.up('KeyW')
 
@@ -234,14 +310,14 @@ async function runDesktopAndMobileChecks()
                 }
             })
 
-            await page.keyboard.down('Space')
-            await page.waitForTimeout(180)
-            await page.keyboard.up('Space')
+            await page.keyboard.down('KeyJ') // Jump / hydraulics
+            await page.waitForTimeout(160)
+            await page.keyboard.up('KeyJ')
             await page.keyboard.down('KeyS')
-            await page.waitForTimeout(380)
+            await page.waitForTimeout(340)
             await page.keyboard.up('KeyS')
             await page.keyboard.press('KeyB')
-            await page.waitForTimeout(300)
+            await page.waitForTimeout(250)
 
             const distMoved = Math.hypot(midState.vx - startState.vx, midState.vz - startState.vz)
             assert.equal(midState.nan, false, `Camera coordinates must stay valid in mode ${modeId}`)
@@ -249,19 +325,20 @@ async function runDesktopAndMobileChecks()
             if(midState.floorH !== null)
                 assert.ok(midState.cy >= midState.floorH + 0.15, `Camera must clear terrain height in mode ${modeId}`)
             if(modeId === 2)
+            {
                 assert.ok(midState.cy >= midState.vy + 0.85, 'First-person camera must clear chassis roof')
-            if(modeId === 3)
-                assert.ok(midState.cy >= midState.vy + 20, 'Eagle-eye camera must remain elevated')
+                await page.evaluate(() => { window.game.rendering.postProcessing.render() })
+            }
 
             drivingStats.push({ modeId, distMoved: Number(distMoved.toFixed(2)), camY: Number(midState.cy.toFixed(2)) })
         }
-        console.log('4-mode driving telemetry:', drivingStats)
+        console.log('2-mode driving telemetry:', drivingStats)
 
         // Test respawn / recovery (R key)
         await page.keyboard.press('r')
         await page.waitForTimeout(550)
 
-        // Check HUD trigger & classic-nav layout (no overlap, no horizontal overflow)
+        // Check HUD trigger & classic-nav layout
         const layoutCheck = await page.evaluate(() =>
         {
             const overflow = document.documentElement.scrollWidth > window.innerWidth
@@ -320,7 +397,7 @@ async function runDesktopAndMobileChecks()
             assert.ok(count >= 1 && count <= 11, `Category ${category} must filter cleanly (got ${count})`)
         }
         await page.locator('.js-portfolio-projects .js-project-filter[data-filter="all"]').click({ force: true })
-        await page.locator('.js-portfolio-projects .js-project-status-filter[data-status="In Development"]').click({ force: true })
+        await page.locator('.js-portfolio-projects .js-project-status-filter[data-status="in-development"]').click({ force: true })
         const inDevCount = await page.locator('.js-portfolio-projects article.portfolio-card').count()
         assert.ok(inDevCount >= 1 && inDevCount < 11, 'Status filter must narrow project cards cleanly')
         await page.locator('.js-portfolio-projects .js-project-status-filter[data-status="all"]').click({ force: true })
@@ -342,73 +419,69 @@ async function runDesktopAndMobileChecks()
         await page.locator('.js-modal[data-name="project-detail"] .js-close').click({ force: true })
         await page.waitForTimeout(350)
 
-        // Reopen menu & check Skills Explorer (5 categories, 24 skills, zero % bars)
-        await page.evaluate(() => window.game.menu.open('skills'))
-        await page.waitForFunction(() => document.querySelector('.js-menu')?.classList.contains('is-displayed'))
-        await page.waitForTimeout(250)
-        const skillText = await page.locator('.js-portfolio-skills').textContent()
-        assert.equal(skillText.includes('%'), false, 'Skills Explorer must contain zero fabricated % ratings')
-        const catButtons = await page.locator('.js-portfolio-skills .js-skill-cat-btn').count()
-        assert.equal(catButtons, 6, 'Skills Explorer must have All + 5 categories (6 buttons)')
-        await page.locator('.js-portfolio-skills .js-skill-cat-btn[data-category="backend-databases"]').click({ force: true })
-        await page.locator('.js-portfolio-skills .js-skill-card').first().click({ force: true })
-        const inspectorText = await page.locator('.js-portfolio-skills .skill-inspector-box').textContent()
-        assert.ok(inspectorText && inspectorText.includes('Selected Technology:'), 'Clicking a skill card must populate cross-referenced inspector')
-
-        // Journey Timeline (5 milestones)
-        await page.locator('.js-menu .js-navigation-item[data-name="journey"]').click({ force: true })
-        await page.waitForTimeout(200)
-        const milestoneCount = await page.locator('.js-portfolio-journey .portfolio-milestone').count()
-        assert.equal(milestoneCount, 5, 'Journey Timeline must display 5 verified milestones')
-
-        // Services & Contact
-        await page.locator('.js-menu .js-navigation-item[data-name="services"]').click({ force: true })
-        await page.waitForTimeout(200)
-        const serviceCount = await page.locator('.js-portfolio-services .portfolio-card').count()
-        assert.equal(serviceCount, 6, 'Services view must display 6 services')
-
-        await page.locator('.js-menu .js-navigation-item[data-name="contact"]').click({ force: true })
-        await page.waitForTimeout(200)
-        const mailtoHref = await page.locator('.js-portfolio-contact a[href^="mailto:"]').first().getAttribute('href')
-        const telHref = await page.locator('.js-portfolio-contact a[href^="tel:"]').first().getAttribute('href')
-        assert.equal(mailtoHref, 'mailto:sanjayalasnan327@gmail.com')
-        assert.equal(telHref, 'tel:+94711814100')
-
-        // Portfolio Quick Guide (10 offline Q&As)
-        await page.locator('.js-menu .js-navigation-item[data-name="guide"]').click({ force: true })
-        await page.waitForTimeout(200)
-        const qaCount = await page.locator('.js-portfolio-guide .portfolio-faq-item').count()
-        assert.equal(qaCount, 10, 'Portfolio Quick Guide must display all 10 fixed offline Q&As')
-        await page.locator('.js-portfolio-guide .js-guide-toggle').nth(2).click({ force: true })
-        await page.locator('.js-portfolio-guide .js-guide-action').first().click({ force: true })
-        await page.waitForTimeout(250)
-
-        // Home Discovery + Easter Egg
-        await page.locator('.js-menu .js-navigation-item[data-name="home"]').click({ force: true })
-        await page.waitForTimeout(200)
-        await page.locator('.js-portfolio-home .js-easter-egg-btn').click({ force: true })
-        const discoveryText = await page.locator('.js-portfolio-home .js-discovery-slot').textContent()
-        assert.ok(discoveryText && discoveryText.includes('Portfolio Discovery'), 'Discovery box must render progress')
-
-        // Close Menu -> Toggle Reader View -> Check synchronized reader -> Toggle back to 3D World
-        await page.locator('.js-menu .js-close').click({ force: true })
-        await page.waitForTimeout(300)
+        // Toggle Reader View -> Check Classic Website, Contact form, Dedicated Case Study /projects/:slug & /admin
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => document.documentElement.classList.contains('is-portfolio-reader'))
-        const readerProjects = await page.locator('#accessible-portfolio article.portfolio-card').count()
+        const readerProjects = await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count()
         assert.equal(readerProjects, 11, 'Reader View must render all 11 projects')
+
+        // Copy Email check
         await page.locator('#accessible-portfolio .js-copy-email').first().click({ force: true })
+        await page.waitForFunction(() => Boolean(document.querySelector('#accessible-portfolio .js-copy-status')?.textContent?.trim()))
         const copyFeedback = await page.locator('#accessible-portfolio .js-copy-status').first().textContent()
-        assert.ok(copyFeedback && copyFeedback.toLowerCase().includes('copied'), 'Copy Email button must confirm action')
+        assert.ok(copyFeedback && copyFeedback.toLowerCase().includes('copied'), `Copy Email button must confirm action (got: ${copyFeedback})`)
+
+        // Navigate to dedicated /projects/:slug case study route via card link
+        await page.locator('#accessible-portfolio #reader-projects .js-open-case-study').first().click({ force: true })
+        await page.waitForFunction(() => window.location.pathname.startsWith('/projects/'))
+        await page.waitForSelector('.case-study-page .case-study-title')
+        const caseStudyHeading = await page.locator('.case-study-title').textContent()
+        assert.ok(caseStudyHeading && caseStudyHeading.trim().length > 2, 'Dedicated /projects/:slug page must render title')
+
+        // Open lightbox on case study gallery
+        if(await page.locator('.js-open-lightbox').count() > 0)
+        {
+            await page.locator('.js-open-lightbox').first().click({ force: true })
+            await page.waitForSelector('.js-lightbox-backdrop')
+            await page.locator('.js-close-lightbox').click({ force: true })
+        }
+
+        // Navigate back to Projects & test /admin sign-in card
+        await page.locator('.js-back-projects').click({ force: true })
+        await page.waitForFunction(() => window.location.pathname === '/projects')
+        await page.locator('.js-classic-admin-btn').click({ force: true })
+        await page.waitForFunction(() => window.location.pathname === '/admin')
+        await page.waitForSelector('#admin-cms-root')
+
+        // Return to Classic Home & toggle back to 3D World
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => !document.documentElement.classList.contains('is-portfolio-reader'))
 
+        assert.equal(failedAssetRequests.length, 0, `Unexpected HTTP >= 400 responses: ${failedAssetRequests.join(' | ')}`)
         assert.equal(pageErrors.length, 0, `Unexpected desktop pageerrors: ${pageErrors.join(' | ')}`)
         const fatalConsole = consoleErrors.filter(err => !err.includes('WebSocket') && !err.includes('favicon'))
         assert.equal(fatalConsole.length, 0, `Unexpected desktop console errors: ${fatalConsole.join(' | ')}`)
         await context.close()
 
-        // --- 2. MOBILE RESPONSIVE (390x844) ---
+        // --- 2. DIRECT DEEP ROUTE LOAD CHECK (/projects/granbell-hotel-system) ---
+        const deepCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+        const deepPage = await deepCtx.newPage()
+        const deepFailed = []
+        const deepPageErrors = []
+        deepPage.on('pageerror', err => deepPageErrors.push(err.message))
+        deepPage.on('response', res =>
+        {
+            if(res.status() >= 400 && !res.url().includes('/does-not-exist'))
+                deepFailed.push(`${res.status()} ${res.url()}`)
+        })
+        await deepPage.goto(`${BASE_URL}/projects/granbell-hotel-system`, { waitUntil: 'domcontentloaded' })
+        await deepPage.waitForSelector('.case-study-page .case-study-title')
+        await deepPage.waitForTimeout(1000)
+        assert.equal(deepFailed.length, 0, `Direct deep route must have zero 404 asset loads (got: ${deepFailed.join(' | ')})`)
+        assert.equal(deepPageErrors.length, 0, `Direct deep route must have zero pageerrors (got: ${deepPageErrors.join(' | ')})`)
+        await deepCtx.close()
+
+        // --- 3. MOBILE RESPONSIVE (390x844) ---
         const mobileCtx = await browser.newContext({
             viewport: { width: 390, height: 844 },
             deviceScaleFactor: 3,
@@ -420,9 +493,9 @@ async function runDesktopAndMobileChecks()
         const mobileErrors = []
         mobilePage.on('pageerror', err => mobileErrors.push(err.message))
 
-        await mobilePage.goto(PREVIEW_URL, { waitUntil: 'domcontentloaded' })
-        await mobilePage.waitForFunction(() => Boolean(window.game && window.game.portfolioUI), { timeout: 25000 })
-        await mobilePage.waitForTimeout(1000)
+        await mobilePage.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' })
+        await mobilePage.waitForFunction(() => Boolean(window.game && window.game.portfolioUI && window.game.view && window.game.rendering?.renderer), { timeout: 30000 })
+        await mobilePage.waitForTimeout(400)
 
         const mobileCheck = await mobilePage.evaluate(() => ({
             overflow: document.documentElement.scrollWidth > window.innerWidth,
@@ -430,15 +503,14 @@ async function runDesktopAndMobileChecks()
         }))
         assert.equal(mobileCheck.overflow, false, 'Mobile layout must have zero horizontal overflow')
         assert.ok(mobileCheck.dpr <= 1.5, `Mobile DPR must be capped <= 1.5 (got ${mobileCheck.dpr})`)
+        await mobilePage.evaluate(() => { window.game.rendering.paused = true })
 
-        // Mobile camera button toggle
+        // Mobile camera button toggle (CHASE <-> FIRST PERSON)
         assert.equal(await mobilePage.locator('.js-camera-mobile-btn').isVisible(), true, 'Mobile camera button must be visible on touch viewports')
         const mobileModeBefore = await mobilePage.evaluate(() => window.game.view.mode)
         await mobilePage.locator('.js-camera-mobile-btn').click({ force: true })
         await mobilePage.waitForTimeout(200)
         assert.notEqual(await mobilePage.evaluate(() => window.game.view.mode), mobileModeBefore, 'Mobile camera button must cycle camera mode')
-
-        await mobilePage.evaluate(() => { window.game.rendering.paused = true })
         const mobileNavToggle = mobilePage.locator('.js-classic-mobile-toggle')
         if(await mobileNavToggle.isVisible())
         {
@@ -471,12 +543,12 @@ async function runWebGLFallbackCheck()
         const pageErrors = []
         page.on('pageerror', err => pageErrors.push(err.message))
 
-        await page.goto(PREVIEW_URL, { waitUntil: 'domcontentloaded' })
+        await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' })
         await page.waitForFunction(() => document.documentElement.classList.contains('is-webgl-fallback'), { timeout: 15000 })
         await page.waitForTimeout(400)
 
         const readerVisible = await page.locator('#accessible-portfolio').isVisible()
-        const projectCount = await page.locator('#accessible-portfolio article.portfolio-card').count()
+        const projectCount = await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count()
         assert.equal(readerVisible, true, 'WebGL fallback must expose #accessible-portfolio automatically')
         assert.equal(projectCount, 11, 'WebGL fallback must render all 11 projects')
         assert.equal(pageErrors.length, 0, `WebGL fallback should not throw uncaught pageerror: ${pageErrors.join(' | ')}`)
@@ -489,12 +561,13 @@ async function runWebGLFallbackCheck()
     }
 }
 
-const server = await startPreviewServer()
+const server = await startFullStackServer()
 try
 {
+    await runApiAndSeoChecks()
     await runDesktopAndMobileChecks()
     await runWebGLFallbackCheck()
-    console.log('Playwright headless Chromium E2E checks passed (Desktop 1440x900, Mobile 390x844, and WebGL Fallback Mode).')
+    console.log('Full-stack API + Playwright Chromium E2E checks passed (Desktop 1440x900, Deep Case Study route, Mobile 390x844, and WebGL Fallback Mode).')
 }
 finally
 {

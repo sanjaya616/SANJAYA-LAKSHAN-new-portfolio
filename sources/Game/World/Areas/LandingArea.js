@@ -654,6 +654,8 @@ export class LandingArea extends Area
                     burn.visible = true
                     this.game.ticker.wait(2, () =>
                     {
+                        if(!particles.geometry.boundingSphere)
+                            particles.geometry.computeBoundingSphere()
                         particles.geometry.boundingSphere.center.y = 2
                         particles.geometry.boundingSphere.radius = 2
                     })

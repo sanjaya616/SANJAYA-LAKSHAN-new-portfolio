@@ -2,9 +2,9 @@ import * as THREE from 'three/webgpu'
 import { Game } from '../../Game.js'
 import { InteractivePoints } from '../../InteractivePoints.js'
 import socialData from '../../../data/social.js'
+import { portfolioStore, sanitizeHref } from '../../../services/portfolioStore.js'
 import { InstancedGroup } from '../../InstancedGroup.js'
 import { Area } from './Area.js'
-import { View } from '../../View.js'
 import { Fn, color as tslColor, vec4 } from 'three/tsl'
 import { MeshDefaultMaterial } from '../../Materials/MeshDefaultMaterial.js'
 
@@ -53,11 +53,20 @@ export class SocialArea extends Area
                 InteractivePoints.STATE_CONCEALED,
                 () =>
                 {
-                    if(link.url)
+                    const profile = portfolioStore.profile
+                    let targetUrl = link.url
+                    if(link.name === 'GitHub' && profile?.githubUrl)
+                        targetUrl = sanitizeHref(profile.githubUrl) || link.url
+                    else if(link.name === 'LinkedIn' && profile?.linkedinUrl)
+                        targetUrl = sanitizeHref(profile.linkedinUrl) || link.url
+                    else if(link.name === 'Email' && profile?.email)
+                        targetUrl = `mailto:${profile.email}`
+
+                    if(targetUrl)
                     {
                         const anchor = document.createElement('a')
-                        anchor.href = link.url
-                        anchor.target = '_blank'
+                        anchor.href = targetUrl
+                        anchor.target = targetUrl.startsWith('mailto:') ? '_self' : '_blank'
                         anchor.rel = 'noopener noreferrer'
                         anchor.click()
                     }

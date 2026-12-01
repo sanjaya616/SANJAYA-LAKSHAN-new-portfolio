@@ -1000,3 +1000,776 @@ html.is-webgl-fallback
         animation-iteration-count 1 !important
         transition-duration 0.01ms !important
         scroll-behavior auto !important
+
+/* Classic Admin Link */
+.classic-admin-link
+    padding 5px 10px
+    border-radius 6px
+    border 1px solid rgba(245, 233, 212, 0.22)
+    background rgba(255, 255, 255, 0.04)
+    font-size 0.72rem
+    font-weight 700
+    color rgba(245, 233, 212, 0.85)
+    text-decoration none
+    white-space nowrap
+    transition border-color 0.15s, color 0.15s, background-color 0.15s
+
+    &:hover
+        border-color #EC6D2C
+        color #FFF9F0
+        background rgba(236, 109, 44, 0.18)
+
+    @media only screen and (max-width 520px)
+        display none
+
+/* Skip 3D Intro Button */
+.intro-skip-btn
+    display none
+    position fixed
+    right 18px
+    bottom 22px
+    z-index 11
+    align-items center
+    gap 8px
+    padding 9px 15px
+    border-radius 8px
+    border 1px solid rgba(236, 109, 44, 0.78)
+    background rgba(29, 28, 36, 0.92)
+    color #FFF9F0
+    font-size 0.78rem
+    font-weight 700
+    letter-spacing 0.03em
+    box-shadow 0 8px 20px rgba(0, 0, 0, 0.4)
+    transition background-color 0.15s, transform 0.15s
+
+    &.is-visible
+        display inline-flex
+
+    &:hover
+        background #EC6D2C
+        color #1D1C24
+
+    html.is-portfolio-reader &,
+    html.is-webgl-fallback &,
+    html.input-filter-menu &,
+    html.input-filter-modal &
+        display none !important
+
+/* Validated Contact Form */
+.portfolio-contact-form
+    margin-top 1.2em
+    padding 16px
+    border-radius 10px
+    border 1px solid rgba(245, 233, 212, 0.18)
+    background rgba(255, 255, 255, 0.03)
+
+    .portfolio-subheading
+        margin-top 0
+        margin-bottom 0.65em
+
+.contact-form-grid
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap 10px
+
+    @media only screen and (max-width 600px)
+        grid-template-columns 1fr
+
+.contact-field
+    display flex
+    flex-direction column
+    gap 5px
+    margin-bottom 10px
+
+    span
+        font-size 0.73rem
+        font-weight 700
+        color #F5E9D4
+        letter-spacing 0.03em
+
+    input,
+    textarea
+        width 100%
+        padding 9px 11px
+        border-radius 7px
+        border 1px solid rgba(245, 233, 212, 0.25)
+        background rgba(19, 18, 25, 0.75)
+        color #FFF9F0
+        font-family "Nunito", sans-serif
+        font-size 0.83rem
+        user-select text
+        -webkit-user-select text
+
+        &:focus
+            outline none
+            border-color #EC6D2C
+
+.contact-honeypot
+    position absolute
+    left -9999px
+    width 1px
+    height 1px
+    opacity 0
+    pointer-events none
+
+.portfolio-form-feedback
+    margin-top 8px
+    font-size 0.79rem
+    font-weight 700
+    min-height 1.2em
+
+    &.is-success
+        color #9df2e8
+
+    &.is-error
+        color #ff9e96
+
+/* Case Study Page (/projects/:slug) & Lightbox */
+.case-study-topbar
+    display flex
+    align-items center
+    justify-content space-between
+    gap 10px
+    flex-wrap wrap
+
+.case-study-title
+    font-size 2.55rem !important
+    margin-bottom 4px !important
+
+.case-study-hero-media
+    width 100%
+    max-height 460px
+    border-radius 10px
+    overflow hidden
+    border 1px solid rgba(245, 233, 212, 0.2)
+    margin 14px 0
+    background #16151c
+
+    img
+        width 100%
+        height 100%
+        max-height 460px
+        object-fit cover
+        display block
+
+.case-study-list
+    padding-left 20px
+    margin 6px 0 12px
+    font-size 0.84rem
+    line-height 1.6
+    color rgba(255, 249, 240, 0.92)
+
+    li
+        margin-bottom 4px
+
+.case-study-gallery
+    display grid
+    grid-template-columns repeat(auto-fill, minmax(220px, 1fr))
+    gap 12px
+    margin-top 10px
+
+.case-study-thumb
+    display flex
+    flex-direction column
+    border-radius 8px
+    overflow hidden
+    border 1px solid rgba(245, 233, 212, 0.2)
+    background #16151c
+    text-align left
+    transition border-color 0.15s, transform 0.15s
+
+    &:hover
+        border-color #EC6D2C
+
+    img
+        width 100%
+        aspect-ratio 16 / 9
+        object-fit cover
+        display block
+
+.case-study-caption
+    padding 6px 9px
+    font-size 0.72rem
+    color rgba(245, 233, 212, 0.84)
+
+.case-study-lightbox
+    position fixed
+    inset 0
+    z-index 50
+    background rgba(12, 11, 16, 0.92)
+    display flex
+    align-items center
+    justify-content center
+    padding 24px
+
+.case-study-lightbox-inner
+    max-width 960px
+    width 100%
+    display flex
+    flex-direction column
+    align-items flex-end
+    gap 10px
+
+    img
+        width 100%
+        max-height 78vh
+        object-fit contain
+        border-radius 8px
+        border 1px solid rgba(245, 233, 212, 0.25)
+        background #16151c
+
+/* Reader Footer & Back to Top */
+.reader-footer
+    padding 20px 22px
+    border-radius 12px
+    border 1px solid rgba(245, 233, 212, 0.14)
+    background rgba(255, 255, 255, 0.025)
+
+.reader-footer-grid
+    display flex
+    align-items flex-start
+    justify-content space-between
+    flex-wrap wrap
+    gap 14px
+    margin-bottom 10px
+
+.reader-footer-brand
+    font-family "Amatic SC", sans-serif
+    font-size 1.7rem
+    font-weight 700
+    color #FFF9F0
+    margin-bottom 2px
+
+.reader-footer-links
+    display flex
+    flex-wrap wrap
+    gap 12px
+
+    a
+        font-size 0.78rem
+        font-weight 700
+        color #F5E9D4
+        text-decoration none
+
+        &:hover
+            color #EC6D2C
+            text-decoration underline
+
+.reader-footer-attribution
+    font-size 0.74rem
+    color rgba(245, 233, 212, 0.72)
+    border-top 1px solid rgba(245, 233, 212, 0.12)
+    padding-top 10px
+    line-height 1.5
+
+    a
+        color #F5E9D4
+        text-decoration underline
+
+.reader-back-to-top
+    position fixed
+    right 20px
+    bottom 20px
+    z-index 15
+    display none
+    padding 8px 13px
+    border-radius 8px
+    border 1px solid rgba(236, 109, 44, 0.8)
+    background rgba(29, 28, 36, 0.94)
+    color #FFF9F0
+    font-size 0.75rem
+    font-weight 700
+    box-shadow 0 8px 20px rgba(0, 0, 0, 0.42)
+
+    &.is-visible
+        display inline-flex
+
+    &:hover
+        background #EC6D2C
+        color #1D1C24
+
+/* Admin CMS Styles (/admin) */
+.admin-cms-root
+    width 100%
+    color #FFF9F0
+    user-select text
+    -webkit-user-select text
+
+.admin-auth-shell
+    display flex
+    align-items center
+    justify-content center
+    min-height 60vh
+
+.admin-auth-card
+    max-width 480px
+    width 100%
+    padding 26px
+    border-radius 12px
+    border 1px solid rgba(245, 233, 212, 0.22)
+    background rgba(39, 37, 49, 0.85)
+    box-shadow 0 14px 36px rgba(0, 0, 0, 0.42)
+
+    h1
+        font-family "Amatic SC", sans-serif
+        font-size 2.3rem
+        color #FFF9F0
+        margin 6px 0 8px
+
+    p
+        font-size 0.84rem
+        color rgba(245, 233, 212, 0.88)
+        line-height 1.55
+        margin-bottom 14px
+
+.admin-auth-actions
+    display flex
+    flex-wrap wrap
+    gap 10px
+
+.admin-kicker
+    font-size 0.69rem
+    font-weight 900
+    text-transform uppercase
+    letter-spacing 0.08em
+    color #EC6D2C
+
+.admin-error-box
+    padding 10px 12px
+    border-radius 8px
+    border 1px solid rgba(230, 84, 72, 0.65)
+    background rgba(230, 84, 72, 0.16)
+    color #ffd0cb
+    font-size 0.8rem
+    margin-bottom 12px
+
+.admin-layout
+    display grid
+    grid-template-columns 235px minmax(0, 1fr)
+    gap 18px
+    align-items start
+
+    @media only screen and (max-width 860px)
+        grid-template-columns 1fr
+
+.admin-sidebar
+    padding 16px
+    border-radius 12px
+    border 1px solid rgba(245, 233, 212, 0.16)
+    background rgba(39, 37, 49, 0.72)
+
+.admin-brand
+    display flex
+    align-items center
+    gap 10px
+    margin-bottom 14px
+
+.admin-brand-mark
+    width 32px
+    height 32px
+    border-radius 7px
+    background #EC6D2C
+    color #1D1C24
+    display inline-flex
+    align-items center
+    justify-content center
+    font-weight 900
+    font-size 0.82rem
+    flex-shrink 0
+
+.admin-brand-title
+    font-size 0.92rem
+    font-weight 900
+    color #FFF9F0
+
+.admin-brand-sub
+    font-size 0.71rem
+    color rgba(245, 233, 212, 0.75)
+
+.admin-nav
+    display flex
+    flex-direction column
+    gap 5px
+
+.admin-nav-btn
+    text-align left
+    padding 8px 11px
+    border-radius 7px
+    font-size 0.8rem
+    font-weight 700
+    color rgba(255, 249, 240, 0.85)
+    border 1px solid transparent
+    transition background-color 0.15s, border-color 0.15s, color 0.15s
+
+    &:hover
+        background rgba(245, 233, 212, 0.08)
+
+    &.is-active
+        background rgba(236, 109, 44, 0.22)
+        border-color rgba(236, 109, 44, 0.8)
+        color #FFF9F0
+
+.admin-sidebar-footer
+    margin-top 14px
+    padding-top 12px
+    border-top 1px solid rgba(245, 233, 212, 0.14)
+    display flex
+    flex-direction column
+    gap 8px
+
+.admin-muted
+    font-size 0.75rem
+    color rgba(245, 233, 212, 0.72)
+    word-break break-word
+
+.admin-main
+    min-width 0
+
+.admin-page-head
+    display flex
+    align-items center
+    justify-content space-between
+    flex-wrap wrap
+    gap 10px
+    margin-bottom 14px
+
+    h1
+        font-family "Amatic SC", sans-serif
+        font-size 2.2rem
+        color #F5E9D4
+        margin 0
+
+.admin-head-actions
+    display flex
+    flex-wrap wrap
+    gap 8px
+
+.admin-toast
+    padding 10px 14px
+    border-radius 8px
+    margin-bottom 14px
+    font-size 0.82rem
+    font-weight 700
+    border 1px solid rgba(33, 150, 139, 0.65)
+    background rgba(33, 150, 139, 0.2)
+    color #d7faf5
+
+    &.is-error
+        border-color rgba(230, 84, 72, 0.72)
+        background rgba(230, 84, 72, 0.22)
+        color #ffd0cb
+
+.admin-stats-grid
+    display grid
+    grid-template-columns repeat(auto-fill, minmax(155px, 1fr))
+    gap 10px
+    margin-bottom 16px
+
+.admin-stat-card
+    padding 14px
+    border-radius 10px
+    border 1px solid rgba(245, 233, 212, 0.16)
+    background rgba(255, 255, 255, 0.035)
+
+    strong
+        display block
+        font-size 1.65rem
+        color #EC6D2C
+        line-height 1.1
+        margin-bottom 4px
+
+    span
+        font-size 0.75rem
+        color rgba(245, 233, 212, 0.82)
+
+.admin-split-grid
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap 14px
+
+    @media only screen and (max-width 860px)
+        grid-template-columns 1fr
+
+.admin-panel
+    padding 18px
+    border-radius 12px
+    border 1px solid rgba(245, 233, 212, 0.16)
+    background rgba(255, 255, 255, 0.03)
+    margin-bottom 14px
+
+.admin-panel-head
+    display flex
+    align-items center
+    justify-content space-between
+    flex-wrap wrap
+    gap 10px
+    margin-bottom 12px
+
+    h2
+        font-family "Amatic SC", sans-serif
+        font-size 1.75rem
+        color #F5E9D4
+        margin 0
+
+.admin-search
+    padding 7px 11px
+    border-radius 7px
+    border 1px solid rgba(245, 233, 212, 0.25)
+    background rgba(19, 18, 25, 0.72)
+    color #FFF9F0
+    font-size 0.8rem
+    min-width 200px
+
+.admin-form
+    display flex
+    flex-direction column
+    gap 12px
+
+    label
+        display flex
+        flex-direction column
+        gap 5px
+        font-size 0.75rem
+        font-weight 700
+        color #F5E9D4
+
+    input[type="text"],
+    input[type="email"],
+    input[type="url"],
+    input[type="number"],
+    input[type="search"],
+    select,
+    textarea
+        width 100%
+        padding 8px 11px
+        border-radius 7px
+        border 1px solid rgba(245, 233, 212, 0.25)
+        background rgba(19, 18, 25, 0.75)
+        color #FFF9F0
+        font-family "Nunito", sans-serif
+        font-size 0.82rem
+        user-select text
+        -webkit-user-select text
+
+        &:focus
+            outline none
+            border-color #EC6D2C
+
+.admin-form-grid
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap 12px
+
+    @media only screen and (max-width 640px)
+        grid-template-columns 1fr
+
+.admin-checks-row
+    display flex
+    flex-wrap wrap
+    gap 14px
+
+.admin-check
+    flex-direction row !important
+    align-items center
+    gap 7px !important
+    cursor pointer
+
+.admin-form-actions
+    display flex
+    flex-wrap wrap
+    gap 10px
+    margin-top 4px
+
+.admin-upload-inline
+    display flex
+    align-items center
+    gap 10px
+    flex-wrap wrap
+
+.classic-btn
+    display inline-flex
+    align-items center
+    justify-content center
+    gap 6px
+    padding 7px 14px
+    border-radius 7px
+    border 1px solid rgba(245, 233, 212, 0.32)
+    background rgba(255, 255, 255, 0.05)
+    color #FFF9F0
+    font-size 0.78rem
+    font-weight 700
+    text-decoration none
+    cursor pointer
+
+    &.primary
+        background #EC6D2C
+        border-color #EC6D2C
+        color #1D1C24
+
+        &:hover
+            background #E65448
+            border-color #E65448
+            color #FFF9F0
+
+    &.ghost
+        border-color rgba(245, 233, 212, 0.22)
+        color #F5E9D4
+
+    &:hover
+        border-color #EC6D2C
+
+.admin-chip-row
+    display flex
+    flex-wrap wrap
+    gap 6px
+
+.admin-chip-btn
+    padding 5px 10px
+    border-radius 6px
+    border 1px solid rgba(245, 233, 212, 0.26)
+    background rgba(255, 255, 255, 0.04)
+    color #F5E9D4
+    font-size 0.73rem
+    font-weight 700
+
+    &.is-active,
+    &:hover
+        border-color #EC6D2C
+        background rgba(236, 109, 44, 0.2)
+        color #FFF9F0
+
+    &.is-danger
+        border-color rgba(230, 84, 72, 0.55)
+        color #ffd0cb
+
+        &:hover
+            background rgba(230, 84, 72, 0.22)
+
+.admin-icon-btn
+    padding 3px 8px
+    border-radius 5px
+    border 1px solid rgba(245, 233, 212, 0.25)
+    background rgba(255, 255, 255, 0.05)
+    color #FFF9F0
+    font-size 0.74rem
+    font-weight 700
+
+    &:hover
+        border-color #EC6D2C
+
+.admin-table-wrap
+    overflow-x auto
+
+.admin-table
+    width 100%
+    border-collapse collapse
+    font-size 0.8rem
+
+    th, td
+        text-align left
+        padding 9px 10px
+        border-bottom 1px solid rgba(245, 233, 212, 0.12)
+        vertical-align middle
+
+    th
+        font-size 0.71rem
+        text-transform uppercase
+        letter-spacing 0.05em
+        color rgba(245, 233, 212, 0.74)
+
+.admin-row-actions
+    display flex
+    flex-wrap wrap
+    gap 6px
+
+.admin-pill
+    display inline-block
+    padding 2px 8px
+    border-radius 5px
+    font-size 0.68rem
+    font-weight 700
+    background rgba(33, 150, 139, 0.22)
+    border 1px solid rgba(33, 150, 139, 0.6)
+    color #d7faf5
+
+    &.is-draft
+        background rgba(245, 233, 212, 0.1)
+        border-color rgba(245, 233, 212, 0.32)
+        color #F5E9D4
+
+.admin-media-grid
+    display grid
+    grid-template-columns repeat(auto-fill, minmax(195px, 1fr))
+    gap 12px
+
+.admin-media-card
+    border-radius 9px
+    border 1px solid rgba(245, 233, 212, 0.18)
+    background rgba(19, 18, 25, 0.65)
+    overflow hidden
+    display flex
+    flex-direction column
+
+    img
+        width 100%
+        aspect-ratio 16 / 9
+        object-fit cover
+        display block
+
+.admin-pdf-badge
+    aspect-ratio 16 / 9
+    display flex
+    align-items center
+    justify-content center
+    background rgba(236, 109, 44, 0.14)
+    color #EC6D2C
+    font-weight 900
+    font-size 1.1rem
+
+.admin-media-meta
+    padding 10px
+    display flex
+    flex-direction column
+    gap 6px
+    font-size 0.76rem
+
+.admin-list
+    list-style none
+    padding 0
+    margin 0
+    display flex
+    flex-direction column
+    gap 8px
+
+    li
+        display flex
+        flex-wrap wrap
+        align-items center
+        justify-content space-between
+        gap 8px
+        padding 9px 11px
+        border-radius 8px
+        border 1px solid rgba(245, 233, 212, 0.12)
+        background rgba(255, 255, 255, 0.025)
+        font-size 0.79rem
+
+.admin-cards-list
+    display flex
+    flex-direction column
+    gap 10px
+
+.admin-msg-card
+    padding 14px
+    border-radius 9px
+    border 1px solid rgba(245, 233, 212, 0.18)
+    background rgba(255, 255, 255, 0.03)
+    display flex
+    flex-direction column
+    gap 8px
+
+    p
+        font-size 0.82rem
+        color rgba(255, 249, 240, 0.9)
+        line-height 1.5
+        margin 0
+

@@ -1262,6 +1262,7 @@ async function createApp() {
         '/journey',
         '/services',
         '/contact',
+        '/guide',
       ])
 
       if (projectMatch) {

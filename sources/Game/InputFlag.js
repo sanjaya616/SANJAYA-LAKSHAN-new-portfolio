@@ -1,6 +1,24 @@
 import countriesData from '../data/countries.js'
 import { Events } from './Events.js'
 
+const AVAILABLE_FLAG_CODES = new Set([
+    'ad', 'ae', 'af', 'ag', 'ai', 'al', 'am', 'ao', 'aq', 'ar', 'as', 'at', 'au', 'aw', 'ax', 'az',
+    'ba', 'bb', 'bd', 'be', 'bf', 'bg', 'bh', 'bi', 'bj', 'bl', 'bm', 'bn', 'bo', 'bq', 'br', 'bs', 'bt', 'bv', 'bw', 'by', 'bz',
+    'ca', 'cc', 'cd', 'cf', 'cg', 'ch', 'ci', 'ck', 'cl', 'cm', 'cn', 'co', 'cr', 'cu', 'cv', 'cw', 'cx', 'cy', 'cz',
+    'de', 'dj', 'dk', 'dm', 'do', 'dz', 'ec', 'ee', 'eg', 'eh', 'er', 'es', 'et', 'fi', 'fj', 'fk', 'fm', 'fo', 'fr',
+    'ga', 'gb', 'gd', 'ge', 'gf', 'gg', 'gh', 'gi', 'gl', 'gm', 'gn', 'gp', 'gq', 'gr', 'gs', 'gt', 'gu', 'gw', 'gy',
+    'hk', 'hm', 'hn', 'hr', 'ht', 'hu', 'hy', 'id', 'ie', 'il', 'im', 'in', 'io', 'iq', 'ir', 'is', 'it',
+    'je', 'jj', 'jm', 'jo', 'jp', 'ke', 'kg', 'kh', 'ki', 'kj', 'km', 'kn', 'kp', 'kr', 'kw', 'ky', 'kz',
+    'la', 'lb', 'lc', 'lf', 'li', 'lk', 'lr', 'ls', 'lt', 'lu', 'lv', 'ly', 'ma', 'mc', 'md', 'me', 'mf', 'mg'
+])
+
+function makeFlagFallbackSvg(code)
+{
+    const label = String(code || 'UN').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 2) || 'UN'
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="22" viewBox="0 0 32 22"><rect width="32" height="22" rx="4" fill="#1e2433"/><rect x="0.75" y="0.75" width="30.5" height="20.5" rx="3.25" fill="none" stroke="#64748b" stroke-width="1"/><text x="16" y="14.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="700" fill="#e2e8f0">${label}</text></svg>`
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
 export class InputFlag
 {
     constructor(element)
@@ -82,19 +100,22 @@ export class InputFlag
     {
         for(const _country of countriesData)
         {
-            const imageUrl = `ui/flags/${_country[2]}.webp`
+            const code = _country[2]
+            const imageUrl = AVAILABLE_FLAG_CODES.has(code)
+                ? `/ui/flags/${code}.webp`
+                : makeFlagFallbackSvg(code)
             const element = document.createElement('div')
             element.classList.add('choice')
             element.innerHTML = /* html */`
                 <img class="js-flag flag" src="${imageUrl}" loading="lazy">
-                <span class="label">${_country[0]} (${_country[2]})</span>
+                <span class="label">${_country[0]} (${code})</span>
             `
 
             const country = {}
             country.element = element
-            country.terms = `${_country[0]} ${_country[1]} ${_country[2]}`
+            country.terms = `${_country[0]} ${_country[1]} ${code}`
             country.imageUrl = imageUrl
-            country.code = _country[2]
+            country.code = code
 
             country.element.addEventListener('click', () =>
             {

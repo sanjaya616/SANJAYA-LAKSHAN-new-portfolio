@@ -88,7 +88,7 @@ for(const key of [ 'portfolioSections', 'featuredProjects', 'skillCategories', '
     assert.ok(achievementIds.includes(key), `Missing discovery key: ${key}`)
 }
 
-// 8. Required UI icons and previews exist
+// 8. Required UI icons, previews, social share image, and full-stack modules exist
 for(const icon of [ 'home.svg', 'projects.svg', 'skills.svg', 'journey.svg', 'services.svg', 'contact.svg', 'guide.svg' ])
 {
     assert.equal(fs.existsSync(path.join(rootDir, 'static/ui', icon)), true, `Missing UI icon: ${icon}`)
@@ -97,5 +97,17 @@ for(const preview of [ 'home.webp', 'projects.webp', 'skills.webp', 'journey.web
 {
     assert.equal(fs.existsSync(path.join(rootDir, 'static/ui/previews', preview)), true, `Missing UI preview: ${preview}`)
 }
+assert.equal(fs.existsSync(path.join(rootDir, 'static/social/share-image.png')), true, 'Missing social/share-image.png')
+for(const file of [ 'server.ts', 'src/db/schema.ts', 'src/db/seed.ts', 'src/middleware/auth.ts', 'sources/services/portfolioStore.js', 'sources/services/adminApp.js' ])
+{
+    assert.equal(fs.existsSync(path.join(rootDir, file)), true, `Missing required module: ${file}`)
+}
 
-console.log('Data & asset integrity suite passed (11 projects, 5 skill categories, 5 milestones, 6 services, 10 offline Q&As, 5 discovery entries).')
+// 9. Verify strictly 2 camera modes (no Eagle Eye or Free Orbit UI buttons)
+const htmlText = fs.readFileSync(path.join(rootDir, 'sources/index.html'), 'utf8')
+assert.equal(htmlText.includes('data-camera-mode="chase"'), true)
+assert.equal(htmlText.includes('data-camera-mode="firstPerson"'), true)
+assert.equal(htmlText.includes('data-camera-mode="eagleEye"'), false, 'Eagle Eye button must be removed')
+assert.equal(htmlText.includes('data-camera-mode="free"'), false, 'Free Orbit button must be removed')
+
+console.log('Data, asset, full-stack, and 2-camera verification suite passed (11 projects, 5 skill categories, 5 milestones, 6 services, 10 offline Q&As).')

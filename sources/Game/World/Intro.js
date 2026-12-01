@@ -48,6 +48,68 @@ export class Intro
         this.game.scene.add(this.label)
     }
 
+    setNameplate()
+    {
+        this.nameplate = {}
+
+        const canvas = document.createElement('canvas')
+        canvas.width = 1024
+        canvas.height = 256
+        const ctx = canvas.getContext('2d')
+
+        // Clean architectural dark slate card with subtle copper accent strip
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.fillStyle = 'rgba(29, 28, 36, 0.94)'
+        ctx.beginPath()
+        ctx.roundRect(16, 16, canvas.width - 32, canvas.height - 32, 24)
+        ctx.fill()
+
+        ctx.strokeStyle = 'rgba(236, 109, 44, 0.88)'
+        ctx.lineWidth = 6
+        ctx.stroke()
+
+        // Accent bar
+        ctx.fillStyle = '#EC6D2C'
+        ctx.fillRect(56, 58, 12, 140)
+
+        // Primary Name
+        ctx.fillStyle = '#FFF9F0'
+        ctx.font = '700 84px "Amatic SC", "Nunito", sans-serif'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('SANJAYA LAKSHAN', 92, 106)
+
+        // Role subtitle
+        ctx.fillStyle = '#F5E9D4'
+        ctx.font = '700 28px "Nunito", sans-serif'
+        ctx.fillText('SOFTWARE ENGINEERING STUDENT & DEVELOPER', 92, 172)
+
+        const nameplateTex = new THREE.CanvasTexture(canvas)
+        nameplateTex.colorSpace = THREE.SRGBColorSpace
+        nameplateTex.anisotropy = 4
+        nameplateTex.needsUpdate = true
+
+        const geometry = new THREE.PlaneGeometry(3.2, 0.8)
+        const material = new THREE.MeshBasicNodeMaterial({
+            transparent: true,
+            depthWrite: false,
+            outputNode: Fn(() =>
+            {
+                const sampled = texture(nameplateTex, uv())
+                return vec4(sampled.rgb.mul(1.15), sampled.a)
+            })()
+        })
+
+        const mesh = new THREE.Mesh(geometry, material)
+        mesh.position.set(0, 1.05, 0.04)
+        this.label.add(mesh)
+
+        this.nameplate.texture = nameplateTex
+        this.nameplate.geometry = geometry
+        this.nameplate.material = material
+        this.nameplate.mesh = mesh
+    }
+
     setCircle()
     {
         this.circle = {}
@@ -88,14 +150,14 @@ export class Intro
         this.circle.hide = (callback = null) =>
         {
             const dummy = { scale: 1 }
-            const speedMultiplier = this.game.debug.active ? 4 : 1
+            const reduced = Boolean(this.game.quality?.reducedMotion)
+            const speedMultiplier = reduced ? 8 : (this.game.debug.active ? 4 : 1)
             gsap.to(
                 dummy,
                 {
                     scale: 0,
                     duration: 1.5 / speedMultiplier,
-                    // ease: 'back.in(1.7)',
-                    ease: 'power4.in',
+                    ease: reduced ? 'power1.out' : 'power4.in',
                     overwrite: true,
                     onUpdate: () =>
                     {
@@ -150,7 +212,7 @@ export class Intro
             {
                 const loader = this.game.resourcesLoader.getLoader('textureKtx')
                 
-                const resourcePath = `intro/${name}Label.ktx`
+                const resourcePath = `/intro/${name}Label.ktx`
                 loader.load(
                     resourcePath,
                     (loadedTexture) =>
@@ -261,14 +323,15 @@ export class Intro
     showLabel()
     {
         const dummy = { scale: 0 }
-        const speedMultiplier = this.game.debug.active ? 4 : 1
+        const reduced = Boolean(this.game.quality?.reducedMotion)
+        const speedMultiplier = reduced ? 8 : (this.game.debug.active ? 4 : 1)
         gsap.to(
             dummy,
             {
                 scale: 1,
-                duration: 2 / speedMultiplier,
-                delay: 1 / speedMultiplier,
-                ease: 'elastic.out(0.5)',
+                duration: (reduced ? 0.25 : 1.6) / speedMultiplier,
+                delay: (reduced ? 0 : 0.45) / speedMultiplier,
+                ease: reduced ? 'power1.out' : 'elastic.out(0.55)',
                 overwrite: true,
                 onUpdate: () =>
                 {
@@ -280,7 +343,8 @@ export class Intro
 
     hideLabel()
     {
-        const speedMultiplier = this.game.debug.active ? 4 : 1
+        const reduced = Boolean(this.game.quality?.reducedMotion)
+        const speedMultiplier = reduced ? 6 : (this.game.debug.active ? 4 : 1)
         const dummy = { scale: 1 }
         gsap.to(
             dummy,
@@ -295,9 +359,11 @@ export class Intro
                 },
                 onComplete: () =>
                 {
-                    this.text.mesh.removeFromParent()
-                    this.soundButton.mesh.removeFromParent()
-                    this.game.rayCursor.removeIntersect(this.soundButton.intersect)
+                    this.nameplate?.mesh?.removeFromParent()
+                    this.text?.mesh?.removeFromParent()
+                    this.soundButton?.mesh?.removeFromParent()
+                    if(this.soundButton?.intersect)
+                        this.game.rayCursor.removeIntersect(this.soundButton.intersect)
                 }
             }
         )
@@ -318,26 +384,29 @@ export class Intro
         this.label.removeFromParent()
 
         // Geometries
-        this.circle.mesh.geometry.dispose()
-        this.soundButton.mesh.geometry.dispose()
-        this.text.mesh.geometry.dispose()
+        this.circle?.mesh?.geometry?.dispose()
+        this.soundButton?.mesh?.geometry?.dispose()
+        this.text?.mesh?.geometry?.dispose()
+        this.nameplate?.geometry?.dispose()
 
         // Materials
-        this.circle.mesh.material.dispose()
-        this.soundButton.mesh.material.dispose()
-        this.text.mesh.material.dispose()
+        this.circle?.mesh?.material?.dispose()
+        this.soundButton?.mesh?.material?.dispose()
+        this.text?.mesh?.material?.dispose()
+        this.nameplate?.material?.dispose()
 
         // Textures
-        this.game.resources.soundTexture.dispose()
+        this.game.resources.soundTexture?.dispose()
+        this.nameplate?.texture?.dispose()
 
-        this.text.textures.forEach((value, key) =>
+        this.text?.textures?.forEach((value) =>
         {
             value.dispose()
         })
         
         // Events
         this.game.ticker.events.off('tick', this.update)
-        this.game.inputs.gamepad.events.off('typeChange', this.text.updateTexture)
-        this.game.inputs.events.off('modeChange', this.text.updateTexture)
+        this.game.inputs.gamepad.events.off('typeChange', this.text?.updateTexture)
+        this.game.inputs.events.off('modeChange', this.text?.updateTexture)
     }
 }
