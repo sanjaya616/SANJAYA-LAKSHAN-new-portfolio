@@ -103,7 +103,13 @@
         letter-spacing 0.05em
         color #FFF9F0
         white-space nowrap
-        transition background-color 0.15s, color 0.15s
+        @media only screen and (max-width 480px)
+            gap 5px
+            padding 3px 4px
+            font-size 1.18rem
+            min-width 0
+            overflow hidden
+            text-overflow ellipsis
 
         &:hover
             background rgba(236, 109, 44, 0.14)
@@ -122,6 +128,12 @@
             font-size 0.68rem
             font-weight 900
             letter-spacing 0.04em
+
+            @media only screen and (max-width 480px)
+                width 19px
+                height 19px
+                font-size 0.62rem
+                flex-shrink 0
 
     .classic-nav-links
         display flex
@@ -199,6 +211,10 @@
             color #FFF9F0
             background rgba(236, 109, 44, 0.22)
 
+        @media only screen and (max-width 480px)
+            padding 5px 7px
+            font-size 0.69rem
+
     .classic-mode-btn
         padding 5px 10px
         border-radius 6px
@@ -209,6 +225,10 @@
         color #FFF9F0
         white-space nowrap
         transition border-color 0.15s, background-color 0.15s, color 0.15s
+
+        @media only screen and (max-width 480px)
+            padding 5px 7px
+            font-size 0.69rem
 
         &:hover,
         &.is-active
@@ -558,12 +578,13 @@
 /* Search & Filter Toolbar */
 .portfolio-search-row
     display flex
+    flex-wrap wrap
     align-items center
     gap 8px
     margin-bottom 0.75em
 
     .portfolio-search-input
-        flex 1
+        flex 1 1 220px
         min-width 0
         padding 8px 12px
         border-radius 8px
@@ -576,6 +597,23 @@
             color rgba(245, 233, 212, 0.56)
 
         &:focus
+            border-color #EC6D2C
+
+    .portfolio-tech-select
+        flex 0 1 200px
+        min-width 150px
+        padding 8px 10px
+        border-radius 8px
+        border 1px solid rgba(245, 233, 212, 0.28)
+        background #211f2a
+        color #FFF9F0
+        font-family "Nunito", sans-serif
+        font-size 0.8rem
+        font-weight 700
+        cursor pointer
+
+        &:focus
+            outline none
             border-color #EC6D2C
 
 .portfolio-result-count
@@ -598,11 +636,17 @@
     gap 10px
 
 .portfolio-card
-    padding 13px 14px
+    position relative
+    overflow hidden
+    padding 14px 15px
     border-radius 10px
     border 1px solid rgba(245, 233, 212, 0.16)
     background rgba(255, 255, 255, 0.035)
-    transition border-color 0.15s, background-color 0.15s
+    transition border-color 0.18s, background-color 0.18s, transform 0.18s
+
+    > *
+        position relative
+        z-index 1
 
     &.is-featured
         border-color rgba(236, 109, 44, 0.42)
@@ -611,29 +655,85 @@
         border-color rgba(236, 109, 44, 0.75)
         background rgba(245, 233, 212, 0.055)
 
-.portfolio-featured-label
-    display inline-block
-    margin-left 6px
-    font-size 0.64rem
-    font-weight 800
+.spotlight-card
+    --spot-x 50%
+    --spot-y 50%
+
+    @media (hover: hover) and (pointer: fine)
+        &::before
+            content ''
+            position absolute
+            inset 0
+            z-index 0
+            pointer-events none
+            opacity 0
+            transition opacity 0.22s ease
+            background radial-gradient(340px circle at var(--spot-x) var(--spot-y), rgba(236, 109, 44, 0.16), rgba(33, 150, 139, 0.06) 45%, transparent 72%)
+
+        &:hover::before
+            opacity 1
+
+.portfolio-card-meta-row
+    display flex
+    flex-wrap wrap
+    align-items center
+    justify-content space-between
+    gap 4px 8px
+    margin-bottom 5px
+    font-size 0.72rem
+    line-height 1.3
+
+.portfolio-card-meta-left
+    display inline-flex
+    align-items center
+    gap 5px
+    min-width 0
+
+.portfolio-card-meta-right
+    display inline-flex
+    align-items center
+    gap 6px
+    flex-wrap wrap
+
+.portfolio-project-number
+    font-weight 900
+    letter-spacing 0.06em
+    color #EC6D2C
+    font-variant-numeric tabular-nums
+
+.portfolio-meta-sep
+    color rgba(245, 233, 212, 0.36)
+
+.portfolio-category-label
+    font-weight 700
     text-transform uppercase
     letter-spacing 0.05em
+    color rgba(245, 233, 212, 0.78)
+
+.portfolio-featured-label
+    display inline-block
+    margin-left 2px
+    font-size 0.65rem
+    font-weight 900
+    text-transform uppercase
+    letter-spacing 0.06em
     color #EC6D2C
     vertical-align middle
 
 .portfolio-card-grid
     display grid
-    grid-template-columns 116px minmax(0, 1fr)
-    gap 12px
+    grid-template-columns 124px minmax(0, 1fr)
+    gap 13px
     align-items start
 
     @media only screen and (max-width 520px)
         grid-template-columns 1fr
 
 .portfolio-card-thumb
+    position relative
     width 100%
     aspect-ratio 16 / 9
-    border-radius 7px
+    border-radius 6px
     overflow hidden
     border 1px solid rgba(245, 233, 212, 0.18)
     background #16151c
@@ -644,6 +744,56 @@
         object-fit cover
         display block
 
+.media-fallback-box
+    width 100%
+    height 100%
+    min-height 100%
+    padding 12px
+    display flex
+    flex-direction column
+    align-items center
+    justify-content center
+    text-align center
+    gap 4px
+    overflow hidden
+    background linear-gradient(145deg, rgba(39, 37, 49, 0.96), rgba(22, 21, 28, 0.98))
+    color rgba(245, 233, 212, 0.85)
+
+    &.is-hidden
+        display none
+
+.media-fallback-kicker
+    font-size 0.6rem
+    font-weight 900
+    letter-spacing 0.1em
+    text-transform uppercase
+    line-height 1.15
+    color #EC6D2C
+
+.media-fallback-label
+    font-size 0.72rem
+    font-weight 700
+    color #F5E9D4
+    line-height 1.25
+    overflow-wrap anywhere
+
+.portfolio-card-thumb
+    .media-fallback-box
+        padding 6px 7px
+        gap 2px
+
+    .media-fallback-kicker
+        font-size 0.54rem
+        letter-spacing 0.07em
+
+    .media-fallback-label
+        font-size 0.66rem
+        line-height 1.18
+        display -webkit-box
+        -webkit-line-clamp 2
+        -webkit-box-orient vertical
+        overflow hidden
+
 .portfolio-card-top
     display flex
     align-items flex-start
@@ -652,67 +802,68 @@
     margin-bottom 5px
 
 .portfolio-card-title
-    font-size 1rem
+    font-size 1.02rem
     font-weight 700
     color #FFF9F0
-    line-height 1.25
+    line-height 1.28
+    margin 0 0 4px
 
 .portfolio-status-tag
     flex-shrink 0
-    padding 2px 8px
-    border-radius 5px
-    font-size 0.66rem
-    font-weight 700
+    padding 2px 7px
+    border-radius 3px
+    font-size 0.65rem
+    font-weight 800
     text-transform uppercase
-    letter-spacing 0.04em
-    border 1px solid rgba(245, 233, 212, 0.35)
+    letter-spacing 0.05em
+    border 1px solid rgba(245, 233, 212, 0.3)
     color #F5E9D4
-    background rgba(245, 233, 212, 0.08)
+    background rgba(245, 233, 212, 0.06)
 
     &.is-client
-        border-color rgba(94, 145, 94, 0.68)
+        border-color rgba(94, 145, 94, 0.65)
         color #d8f2d8
-        background rgba(94, 145, 94, 0.2)
+        background rgba(94, 145, 94, 0.18)
 
     &.is-personal
-        border-color rgba(33, 150, 139, 0.68)
+        border-color rgba(33, 150, 139, 0.65)
         color #c7f3ee
-        background rgba(33, 150, 139, 0.2)
+        background rgba(33, 150, 139, 0.18)
 
     &.is-development
-        border-color rgba(236, 109, 44, 0.68)
+        border-color rgba(236, 109, 44, 0.65)
         color #ffd8c2
-        background rgba(236, 109, 44, 0.18)
+        background rgba(236, 109, 44, 0.16)
 
     &.is-coursework
-        border-color rgba(245, 233, 212, 0.55)
+        border-color rgba(245, 233, 212, 0.5)
         color #FFF9F0
-        background rgba(245, 233, 212, 0.14)
+        background rgba(245, 233, 212, 0.12)
 
     &.is-exploratory
-        border-color rgba(230, 84, 72, 0.68)
+        border-color rgba(230, 84, 72, 0.65)
         color #ffd0cb
-        background rgba(230, 84, 72, 0.18)
+        background rgba(230, 84, 72, 0.16)
 
 .portfolio-card-desc
-    font-size 0.8rem
-    color rgba(255, 249, 240, 0.86)
-    line-height 1.5
+    font-size 0.81rem
+    color rgba(255, 249, 240, 0.88)
+    line-height 1.52
     margin-bottom 8px
 
 .portfolio-tech-list
     display flex
     flex-wrap wrap
-    gap 5px
+    gap 4px 10px
     margin-bottom 8px
 
 .portfolio-tech-item
-    padding 2px 7px
-    border-radius 4px
-    font-size 0.68rem
+    padding 1px 0
+    font-size 0.7rem
     font-weight 700
-    background rgba(245, 233, 212, 0.09)
-    color #F5E9D4
+    letter-spacing 0.02em
+    color rgba(245, 233, 212, 0.88)
+    border-bottom 1px dotted rgba(245, 233, 212, 0.28)
 
 /* Interactive Skills Explorer */
 .skills-tech-grid
@@ -1136,8 +1287,28 @@ html.is-webgl-fallback
     font-size 2.55rem !important
     margin-bottom 4px !important
 
+.case-study-statement
+    font-size 0.96rem
+    color rgba(245, 233, 212, 0.92)
+    line-height 1.55
+    margin 4px 0 8px
+
+.case-study-meta-grid
+    display grid
+    grid-template-columns repeat(4, minmax(0, 1fr))
+    gap 8px
+    margin 12px 0
+
+    @media only screen and (max-width 760px)
+        grid-template-columns repeat(2, minmax(0, 1fr))
+
+    @media only screen and (max-width 460px)
+        grid-template-columns 1fr
+
 .case-study-hero-media
+    position relative
     width 100%
+    aspect-ratio 16 / 9
     max-height 460px
     border-radius 10px
     overflow hidden
@@ -1181,42 +1352,227 @@ html.is-webgl-fallback
     &:hover
         border-color #EC6D2C
 
-    img
+    .case-study-thumb-media
         width 100%
         aspect-ratio 16 / 9
-        object-fit cover
-        display block
+        overflow hidden
+        background #16151c
+
+        img
+            width 100%
+            height 100%
+            object-fit cover
+            display block
 
 .case-study-caption
-    padding 6px 9px
-    font-size 0.72rem
-    color rgba(245, 233, 212, 0.84)
+    padding 7px 10px
+    font-size 0.74rem
+    line-height 1.35
+    color rgba(245, 233, 212, 0.86)
 
 .case-study-lightbox
     position fixed
     inset 0
     z-index 50
-    background rgba(12, 11, 16, 0.92)
+    background rgba(12, 11, 16, 0.94)
+    backdrop-filter blur(8px)
     display flex
     align-items center
     justify-content center
-    padding 24px
+    padding 24px 20px
 
 .case-study-lightbox-inner
-    max-width 960px
+    max-width 980px
     width 100%
     display flex
     flex-direction column
-    align-items flex-end
+    align-items stretch
     gap 10px
 
     img
         width 100%
-        max-height 78vh
+        max-height 74vh
         object-fit contain
         border-radius 8px
         border 1px solid rgba(245, 233, 212, 0.25)
         background #16151c
+
+.lightbox-toolbar
+    display flex
+    align-items center
+    justify-content space-between
+    flex-wrap wrap
+    gap 10px
+
+.lightbox-counter
+    font-size 0.78rem
+    font-weight 900
+    letter-spacing 0.06em
+    color #EC6D2C
+    font-variant-numeric tabular-nums
+
+.lightbox-controls
+    display flex
+    flex-wrap wrap
+    align-items center
+    gap 8px
+
+.lightbox-caption
+    text-align center
+    color #F5E9D4
+    margin 0
+
+/* Cross-Project Image Gallery Showcase (/projects) */
+.project-gallery-showcase
+    margin-top 20px
+    padding-top 18px
+    border-top 1px solid rgba(245, 233, 212, 0.14)
+
+.project-gallery-head
+    display flex
+    align-items flex-end
+    justify-content space-between
+    flex-wrap wrap
+    gap 8px
+    margin-bottom 12px
+
+.project-gallery-grid
+    display grid
+    grid-template-columns repeat(auto-fill, minmax(220px, 1fr))
+    gap 12px
+
+.project-gallery-tile
+    position relative
+    overflow hidden
+    display flex
+    flex-direction column
+    border-radius 9px
+    border 1px solid rgba(245, 233, 212, 0.18)
+    background #16151c
+    text-align left
+    transition border-color 0.18s, transform 0.18s
+
+    &:hover
+        border-color #EC6D2C
+        transform translateY(-2px)
+
+.project-gallery-thumb
+    width 100%
+    aspect-ratio 16 / 9
+    overflow hidden
+    background #16151c
+
+    img
+        width 100%
+        height 100%
+        object-fit cover
+        display block
+
+.project-gallery-meta
+    padding 9px 10px
+    display flex
+    flex-direction column
+    gap 2px
+    position relative
+    z-index 1
+
+.project-gallery-num
+    font-size 0.75rem
+    font-weight 700
+    color #FFF9F0
+    line-height 1.3
+
+.project-gallery-cap
+    font-size 0.69rem
+    color rgba(245, 233, 212, 0.78)
+    line-height 1.35
+
+/* About Details, Experience Accordion & Milestone Media */
+.about-details-grid
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap 12px
+    margin 14px 0 4px
+
+    @media only screen and (max-width 720px)
+        grid-template-columns 1fr
+
+.milestone-media-preview
+    width 100%
+    max-width 360px
+    aspect-ratio 16 / 9
+    border-radius 7px
+    overflow hidden
+    border 1px solid rgba(245, 233, 212, 0.18)
+    margin 8px 0
+    background #16151c
+
+    img
+        width 100%
+        height 100%
+        object-fit cover
+        display block
+
+.experience-accordion-list
+    display flex
+    flex-direction column
+    gap 10px
+
+.experience-card
+    border-radius 10px
+    border 1px solid rgba(245, 233, 212, 0.18)
+    background rgba(255, 255, 255, 0.035)
+    overflow hidden
+    transition border-color 0.16s
+
+    &.is-open
+        border-color rgba(236, 109, 44, 0.58)
+
+.experience-trigger
+    width 100%
+    padding 14px 16px
+    display flex
+    align-items center
+    justify-content space-between
+    gap 12px
+    text-align left
+    color #FFF9F0
+    cursor pointer
+
+    &:hover
+        background rgba(245, 233, 212, 0.04)
+
+.experience-head-left
+    display flex
+    align-items flex-start
+    gap 12px
+    min-width 0
+
+.experience-role
+    font-size 1.02rem
+    font-weight 700
+    color #FFF9F0
+    line-height 1.3
+
+.experience-org
+    font-size 0.78rem
+    color rgba(245, 233, 212, 0.8)
+    margin-top 2px
+
+.experience-toggle-icon
+    font-size 1.15rem
+    font-weight 900
+    color #EC6D2C
+    flex-shrink 0
+
+.experience-panel
+    display none
+    padding 0 16px 16px
+    border-top 1px solid rgba(245, 233, 212, 0.1)
+
+    .experience-card.is-open &
+        display block
+        padding-top 12px
 
 /* Reader Footer & Back to Top */
 .reader-footer
@@ -1773,3 +2129,128 @@ html.is-webgl-fallback
         line-height 1.5
         margin 0
 
+@media only screen and (max-width 720px)
+    .portfolio-chip-btn
+        min-height 44px
+        padding 9px 14px
+
+        &.is-subtle
+            min-height 44px
+            padding 9px 12px
+
+    .portfolio-search-row
+        .portfolio-tech-select
+            flex 1 1 100%
+            min-height 44px
+
+        .portfolio-search-input
+            min-height 44px
+
+    .experience-trigger
+        min-height 44px
+
+    .project-gallery-grid
+        grid-template-columns 1fr
+
+    .reader-section
+        padding 16px
+
+.portfolio-availability-badge
+    display inline-flex
+    align-items center
+    gap 6px
+    margin-top 4px
+    padding 4px 10px
+    border-radius 6px
+    border 1px solid rgba(33, 150, 139, 0.55)
+    background rgba(33, 150, 139, 0.16)
+    color #d7faf5
+    font-size 0.74rem
+    font-weight 700
+
+    &::before
+        content ""
+        width 7px
+        height 7px
+        border-radius 50%
+        background #21968B
+        flex-shrink 0
+
+.portfolio-availability-card
+    padding 12px 14px
+    margin-bottom 14px
+    border-radius 10px
+    border 1px solid rgba(33, 150, 139, 0.45)
+    background rgba(33, 150, 139, 0.08)
+
+.portfolio-draft-preview-banner
+    display flex
+    flex-wrap wrap
+    align-items center
+    justify-content space-between
+    gap 10px
+    padding 12px 16px
+    margin-bottom 14px
+    border-radius 10px
+    border 1px solid rgba(236, 109, 44, 0.8)
+    background rgba(236, 109, 44, 0.18)
+    color #FFF9F0
+    font-size 0.82rem
+
+.admin-inline-input
+    width 100%
+    padding 5px 8px
+    border-radius 5px
+    border 1px solid rgba(245, 233, 212, 0.22)
+    background rgba(19, 18, 25, 0.8)
+    color #FFF9F0
+    font-family "Nunito", sans-serif
+    font-size 0.74rem
+    user-select text
+    -webkit-user-select text
+
+    &:focus
+        outline none
+        border-color #EC6D2C
+
+.classic-btn.danger
+    background #E65448
+    border-color #E65448
+    color #FFF9F0
+
+    &:hover
+        background #cf3c31
+        border-color #cf3c31
+
+.admin-confirm-backdrop
+    position fixed
+    inset 0
+    z-index 60
+    display flex
+    align-items center
+    justify-content center
+    padding 16px
+    background rgba(12, 11, 16, 0.78)
+    backdrop-filter blur(6px)
+
+.admin-confirm-modal
+    max-width 440px
+    width 100%
+    padding 22px
+    border-radius 12px
+    border 1px solid rgba(230, 84, 72, 0.55)
+    background #1D1C24
+    box-shadow 0 18px 42px rgba(0, 0, 0, 0.55)
+    color #FFF9F0
+
+    h2
+        font-family "Amatic SC", sans-serif
+        font-size 2rem
+        margin 4px 0 8px
+        color #FFF9F0
+
+.admin-confirm-body
+    font-size 0.84rem
+    line-height 1.55
+    color rgba(245, 233, 212, 0.9)
+    margin 0 0 16px

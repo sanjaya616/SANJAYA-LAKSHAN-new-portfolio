@@ -11,7 +11,7 @@
     "compress": "node scripts/compress.js static/",
     "typecheck": "node scripts/type-check.mjs",
     "lint": "node scripts/lint-check.mjs",
-    "test": "node scripts/verify-portfolio.mjs"
+    "test": "node scripts/verify-portfolio.mjs && node --test scripts/vehicle-dynamics.test.mjs"
   },
   "author": "Gunasirige Sanjaya Lakshan Rajapaksha",
   "license": "MIT",

@@ -34,6 +34,34 @@ export class InteractiveButtons
                 this.events.trigger(item.name)
             })
         }
+
+        const driveButtons = this.element.querySelectorAll('.js-touch-drive-btn')
+        for(const btn of driveButtons)
+        {
+            const actionName = btn.dataset.action
+            if(!actionName)
+                continue
+
+            const startEvt = (event) =>
+            {
+                event.preventDefault()
+                event.stopPropagation()
+                btn.classList.add('is-pressed')
+                this.events.trigger(`${actionName}Start`)
+                this.events.trigger(`${actionName}Tap`)
+            }
+            const endEvt = (event) =>
+            {
+                event.stopPropagation()
+                btn.classList.remove('is-pressed')
+                this.events.trigger(`${actionName}End`)
+            }
+
+            btn.addEventListener('pointerdown', startEvt)
+            btn.addEventListener('pointerup', endEvt)
+            btn.addEventListener('pointercancel', endEvt)
+            btn.addEventListener('pointerleave', endEvt)
+        }
     }
 
     updateItems()

@@ -5,7 +5,8 @@ export default [
         tier: 'established',
         tierLabel: 'Established Service',
         description: 'Custom responsive websites, online stores, booking portals, and database-connected web applications built for clarity and reliability.',
-        technologies: [ 'HTML5', 'CSS3', 'JavaScript', 'React', 'PHP', 'WordPress', 'MySQL', 'PostgreSQL' ]
+        technologies: [ 'HTML5', 'CSS3', 'JavaScript', 'React', 'PHP', 'WordPress', 'MySQL', 'PostgreSQL' ],
+        exampleSlugs: [ 'online-shop-websites', 'granbell-hotel-system', 'learning-management-system' ]
     },
     {
         id: 'web-ui-design',
@@ -13,7 +14,8 @@ export default [
         tier: 'established',
         tierLabel: 'Established Service',
         description: 'Structured user interfaces, clean visual hierarchy, and practical user flows tailored for desktop and mobile visitors.',
-        technologies: [ 'UI Design', 'Website Design', 'Responsive Layouts' ]
+        technologies: [ 'UI Design', 'Website Design', 'Responsive Layouts' ],
+        exampleSlugs: [ 'galleryx-media-manager', 'film-streaming-media-portal' ]
     },
     {
         id: 'database-design',
@@ -21,7 +23,8 @@ export default [
         tier: 'established',
         tierLabel: 'Established Service',
         description: 'Normalized relational schema architecture, SQL queries, stored logic, and document store structuring for business and academic applications.',
-        technologies: [ 'SQL', 'MySQL', 'PostgreSQL', 'Oracle PL/SQL', 'MongoDB' ]
+        technologies: [ 'SQL', 'MySQL', 'PostgreSQL', 'Oracle PL/SQL', 'MongoDB' ],
+        exampleSlugs: [ 'store-management-applications', 'smartmove-transport-solutions', 'hotel-booking-system' ]
     },
     {
         id: 'mobile-app-development',
@@ -29,7 +32,8 @@ export default [
         tier: 'established',
         tierLabel: 'Established Service',
         description: 'Cross-platform utility applications crafted for everyday business tasks and clean mobile interaction.',
-        technologies: [ 'Flutter / Dart', 'Mobile App Development' ]
+        technologies: [ 'Flutter / Dart', 'Mobile App Development' ],
+        exampleSlugs: [ 'small-business-mobile-utilities' ]
     },
     {
         id: 'creative-media-editing',
@@ -37,7 +41,8 @@ export default [
         tier: 'established',
         tierLabel: 'Established Service',
         description: 'Visual retouching, promotional graphics, and clean video editing to elevate digital products and brand storytelling.',
-        technologies: [ 'Photo Editing', 'Video Editing' ]
+        technologies: [ 'Photo Editing', 'Video Editing' ],
+        exampleSlugs: [ 'galleryx-media-manager', 'online-shop-websites' ]
     },
     {
         id: 'hardware-automation',
@@ -45,6 +50,7 @@ export default [
         tier: 'exploratory',
         tierLabel: 'Exploratory Technology',
         description: 'Ongoing prototyping in microcontroller control logic, sensor-driven automation, IoT gate access concepts, and mechanical workflow automation.',
-        technologies: [ 'C', 'Embedded Prototyping', 'Automation Design' ]
+        technologies: [ 'C', 'Embedded Prototyping', 'Automation Design' ],
+        exampleSlugs: [ 'smart-gate-access-system', 'automated-coconut-milk-extraction-system' ]
     }
 ]

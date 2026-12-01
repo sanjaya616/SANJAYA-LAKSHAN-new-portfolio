@@ -27,13 +27,13 @@ export class ResourcesLoader
         else if(_type === 'textureKtx')
         {
             loader = new KTX2Loader()
-            loader.setTranscoderPath('./basis/')
+            loader.setTranscoderPath('/basis/')
             loader.detectSupport(this.game.rendering.renderer)
         }
         else if(_type === 'draco')
         {
             loader = new DRACOLoader()
-            loader.setDecoderPath('./draco/')
+            loader.setDecoderPath('/draco/')
             loader.preload()
         }
         else if(_type === 'gltf')
@@ -95,11 +95,16 @@ export class ResourcesLoader
             // Each file
             for(const _file of _files)
             {
+                const rawPath = _file[1]
+                const resolvedPath = (typeof rawPath === 'string' && !rawPath.startsWith('/') && !/^https?:\/\//.test(rawPath))
+                    ? `/${rawPath}`
+                    : rawPath
+
                 // In cache
-                if(this.cache.has(_file[1]))
+                if(this.cache.has(rawPath))
                 {
                     // Save cached file directly in resources object
-                    loadedResources[_file[0]] = this.cache.get(_file[1])
+                    loadedResources[_file[0]] = this.cache.get(rawPath)
 
                     progress()
                 }
@@ -109,7 +114,7 @@ export class ResourcesLoader
                 {
                     const loader = this.getLoader(_file[2])
                     loader.load(
-                        _file[1],
+                        resolvedPath,
                         resource => {
                             save(_file, resource)
                             progress()

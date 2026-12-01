@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { Game } from './Game.js'
-import { screenUV, mul, cos, sin, sign, atan, varying, float, uv, texture, Fn, vec2, vec3, vec4, positionGeometry, viewportSize, attribute } from 'three/tsl'
+import { screenUV, mul, cos, sin, sign, atan, varying, float, uniform, uv, texture, Fn, vec2, vec3, vec4, positionGeometry, viewportSize, attribute } from 'three/tsl'
 
 export class Tracks
 {
@@ -102,6 +102,7 @@ export class Track
         this.timeThrottle = 1 / 30
         this.lastTime = 0
         this.thickness = thickness
+        this.thicknessUniform = uniform(thickness)
 
         const channels = {
             r: vec3(1, 0, 0),
@@ -165,7 +166,7 @@ export class Track
             const trailPosition = vec2(
                 cos(angle.add(sideSign.mul(Math.PI * 0.5))),
                 sin(angle.add(sideSign.mul(Math.PI * 0.5)))
-            ).mul(this.thickness)
+            ).mul(this.thicknessUniform)
             
             const newPosition = vec3(
                 trackData.x.add(trailPosition.x),
@@ -209,9 +210,11 @@ export class Track
         this.game.scene.add(this.debugPlane)
     }
 
-    update(_position, _touching)
+    update(_position, _touching, intensity = 1)
     {
         const data = this.dataTexture.source.data.data
+        const clampedIntensity = Math.min(Math.max(intensity, 0.5), 2.2)
+        this.thicknessUniform.value = this.thickness * (0.85 + 0.35 * clampedIntensity)
 
         // Throttle by time
         const lastTimeDelta = this.game.ticker.elapsed - this.lastTime
@@ -243,7 +246,7 @@ export class Track
         data[0] = _position.x
         data[1] = _position.y
         data[2] = _position.z
-        data[3] = _touching ? 1 : 0
+        data[3] = _touching ? clampedIntensity : 0
 
         this.dataTexture.needsUpdate = true
     }

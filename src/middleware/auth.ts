@@ -136,3 +136,27 @@ export function requireAdmin(
 
   next()
 }
+
+export async function isRequestAdmin(req: Request): Promise<boolean> {
+  try {
+    const authHeader = req.headers.authorization
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return false
+    const token = authHeader.slice('Bearer '.length).trim()
+    if (!token) return false
+
+    const decoded = await verifyFirebaseToken(token)
+    const email = (decoded.email || '').trim().toLowerCase()
+    if (!email) return false
+    if (isAllowlistedAdminEmail(email)) return true
+
+    const existingRows = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.firebaseUid, decoded.uid))
+      .limit(1)
+    return existingRows[0]?.role === 'admin'
+  } catch {
+    return false
+  }
+}
+

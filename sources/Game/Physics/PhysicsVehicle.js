@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu'
 import { Game } from '../Game.js'
 import { Events } from '../Events.js'
 import { lerp, remap, remapClamp, smallestAngle } from '../utilities/maths.js'
+import { computeProgressiveSteering, computeDriftDynamics } from '../utilities/vehicleDynamics.js'
 
 export class PhysicsVehicle
 {
@@ -11,14 +12,20 @@ export class PhysicsVehicle
 
         this.events = new Events()
 
-        this.steeringAmplitude = 0.5
-        this.engineForceAmplitude = 300
+        this.steeringAmplitude = 0.56
+        this.engineForceAmplitude = 360
         this.boostMultiplier = 2
-        this.topSpeed = 5
-        this.topSpeedBoost = 40
-        this.brakeAmplitude = 35
-        this.idleBrake = 0.06
-        this.reverseBrake = 0.4
+        this.topSpeed = 20
+        this.topSpeedBoost = 38
+        this.brakeAmplitude = 40
+        this.idleBrake = 0.05
+        this.reverseBrake = 0.42
+
+        this.currentSteer = 0
+        this.driftSlipFactor = 1
+        this.driftIntensity = 0
+        this.isDrifting = false
+        this.sideSpeed = 0
 
         this.sideward = new THREE.Vector3(0, 0, 1)
         this.upward = new THREE.Vector3(0, 1, 0)
@@ -456,10 +463,12 @@ export class PhysicsVehicle
 
     updatePrePhysics()
     {
+        const dt = Math.min(this.game.ticker.deltaScaled || 0.016, 0.05)
+
         // Engine force
         const topSpeed = lerp(this.topSpeed, this.topSpeedBoost, this.game.player.boosting)
         const overflowSpeed = Math.max(0, this.speed - topSpeed)
-        let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * this.game.ticker.deltaScaled
+        let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * dt
 
         // Brake
         let brake = this.game.player.braking
@@ -479,31 +488,87 @@ export class PhysicsVehicle
             engineForce = 0
         }
 
-        brake *= this.brakeAmplitude * this.game.ticker.deltaScaled
+        brake *= this.brakeAmplitude * dt
 
-        // Steer
-        const steer = this.game.player.steering * this.steeringAmplitude
+        // Progressive speed-sensitive steering
+        this.currentSteer = computeProgressiveSteering({
+            currentSteer: this.currentSteer,
+            steerInput: this.game.player.steering,
+            forwardSpeed: this.forwardSpeed,
+            dt,
+            maxSteerLow: this.steeringAmplitude,
+            maxSteerHigh: 0.30,
+            speedThreshold: 26,
+            steerRate: 11,
+            returnRate: 14
+        })
+
+        // Controlled arcade drift dynamics
+        const body = this.chassis.physical.body
+        const angVel = body.angvel()
+        const drift = computeDriftDynamics({
+            handbrake: this.game.player.handbraking || 0,
+            currentSlipFactor: this.driftSlipFactor,
+            xzSpeed: this.xzSpeed || 0,
+            sideSpeed: this.sideSpeed || 0,
+            steerInput: this.game.player.steering,
+            steering: this.currentSteer,
+            isGrounded: this.wheels.inContactCount >= 2,
+            angularVelY: angVel.y,
+            dt
+        })
+        this.driftSlipFactor = drift.lateralGripFactor
+        this.driftIntensity = drift.driftIntensity
+        this.isDrifting = drift.isDrifting
+
+        // Apply subtle yaw rotation & anti-spinout clamp while drifting
+        if(drift.yawTorqueImpulse !== 0)
+        {
+            body.applyTorqueImpulse({ x: 0, y: drift.yawTorqueImpulse * this.chassis.mass * dt, z: 0 }, true)
+        }
+        if(Math.abs(angVel.y - drift.angularYClamp) > 0.001)
+        {
+            body.setAngvel({ x: angVel.x, y: drift.angularYClamp, z: angVel.z }, true)
+        }
 
         // Update wheels
-        this.controller.setWheelSteering(0, steer)
-        this.controller.setWheelSteering(1, steer)
+        this.controller.setWheelSteering(0, this.currentSteer)
+        this.controller.setWheelSteering(1, this.currentSteer)
 
         for(let i = 0; i < 4; i++)
         {
-            this.controller.setWheelBrake(i, brake)
+            const isRear = i >= 2
+            const targetBrake = (isRear && this.game.player.handbraking > 0.25 && Math.abs(this.game.player.accelerating) < 0.1)
+                ? Math.max(brake, this.brakeAmplitude * 0.35 * dt)
+                : brake
+            this.controller.setWheelBrake(i, targetBrake)
             this.controller.setWheelEngineForce(i, engineForce)
             this.controller.setWheelSuspensionRestLength(i, this.suspensionsHeights[this.game.player.suspensions[i]])
             this.controller.setWheelSuspensionStiffness(i, this.suspensionsStiffness[this.game.player.suspensions[i]])
 
-            // Ice slip
+            const wheelGrip = isRear
+                ? this.wheels.settings.frictionSlip * drift.lateralGripFactor
+                : this.wheels.settings.frictionSlip
+            const wheelStiffness = isRear
+                ? drift.sideFrictionStiffness
+                : this.wheels.settings.sideFrictionStiffness
+
+            // Ice slip override
             const groundObject = this.controller.wheelGroundObject(i)
-
+            let onIce = false
             if(groundObject && this.game.world.waterSurface)
-            {
-                const onIce = groundObject.parent() === this.game.world.waterSurface.ice.physical.body
-                const iceFriction = lerp(this.wheels.settings.frictionSlip, 0.04, this.game.world.waterSurface.iceRatio.value)
+                onIce = groundObject.parent() === this.game.world.waterSurface.ice.physical.body
 
-                this.controller.setWheelFrictionSlip(i, onIce ? iceFriction : this.wheels.settings.frictionSlip)
+            if(onIce)
+            {
+                const iceFriction = lerp(this.wheels.settings.frictionSlip, 0.04, this.game.world.waterSurface.iceRatio.value)
+                this.controller.setWheelFrictionSlip(i, iceFriction)
+                this.controller.setWheelSideFrictionStiffness(i, this.wheels.settings.sideFrictionStiffness)
+            }
+            else
+            {
+                this.controller.setWheelFrictionSlip(i, wheelGrip)
+                this.controller.setWheelSideFrictionStiffness(i, wheelStiffness)
             }
         }
 
@@ -523,9 +588,10 @@ export class PhysicsVehicle
         this.sideward.set(0, 0, 1).applyQuaternion(this.quaternion)
         this.upward.set(0, 1, 0).applyQuaternion(this.quaternion)
         this.forward.set(1, 0, 0).applyQuaternion(this.quaternion)
-        // this.speed = this.controller.currentVehicleSpeed()
-        this.speed = this.velocity.length() / this.game.ticker.deltaScaled
-        this.xzSpeed = Math.hypot(this.velocity.x, this.velocity.z) / this.game.ticker.deltaScaled
+        const safeDelta = Math.max(this.game.ticker.deltaScaled || 0.016, 0.0001)
+        this.speed = this.velocity.length() / safeDelta
+        this.xzSpeed = Math.hypot(this.velocity.x, this.velocity.z) / safeDelta
+        this.sideSpeed = this.velocity.dot(this.sideward) / safeDelta
         this.forwardRatio = this.direction.dot(this.forward)
         this.goingForward = this.forwardRatio > 0.5
         this.forwardSpeed = this.speed * this.forwardRatio

@@ -42,6 +42,21 @@ export const siteProfile = pgTable('site_profile', {
   profileImageUrl: text('profile_image_url'),
   profileImageAlt: varchar('profile_image_alt', { length: 255 }),
   resumeUrl: text('resume_url'),
+  fullCvUrl: text('full_cv_url'),
+  availabilityStatus: varchar('availability_status', { length: 120 })
+    .notNull()
+    .default('Available for freelance & collaborations'),
+  availabilityNote: text('availability_note'),
+  aboutDetails: jsonb('about_details').$type<Record<string, unknown>>().notNull().default({}),
+  experienceEntries: jsonb('experience_entries')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  highlights: jsonb('highlights').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  certifications: jsonb('certifications')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
   seoTitle: varchar('seo_title', { length: 255 }),
   seoDescription: text('seo_description'),
   socialShareImageUrl: text('social_share_image_url'),
@@ -53,6 +68,9 @@ export const siteProfile = pgTable('site_profile', {
       projects: true,
       skills: true,
       journey: true,
+      experience: true,
+      highlights: true,
+      certifications: true,
       services: true,
       contact: true,
       world3d: true,
@@ -73,19 +91,25 @@ export const projects = pgTable('projects', {
   published: boolean('published').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   projectDate: varchar('project_date', { length: 80 }),
+  year: varchar('year', { length: 120 }),
   role: varchar('role', { length: 255 }).notNull(),
+  teamType: varchar('team_type', { length: 120 }),
   shortSummary: text('short_summary').notNull(),
   overview: text('overview').notNull(),
   problemSolved: text('problem_solved'),
+  whyCreated: text('why_created'),
   objectives: jsonb('objectives').$type<string[]>().notNull().default([]),
   implementedFeatures: jsonb('implemented_features').$type<string[]>().notNull().default([]),
   plannedFeatures: jsonb('planned_features').$type<string[]>().notNull().default([]),
+  futureImprovements: jsonb('future_improvements').$type<string[]>().notNull().default([]),
   technologies: jsonb('technologies').$type<string[]>().notNull().default([]),
   contribution: text('contribution'),
+  architecture: text('architecture'),
   implementationDetails: text('implementation_details').notNull(),
   challenges: text('challenges'),
   solutions: text('solutions'),
   results: text('results'),
+  lessonsLearned: text('lessons_learned'),
   liveUrl: text('live_url'),
   repoUrl: text('repo_url'),
   docsUrl: text('docs_url'),
@@ -141,6 +165,8 @@ export const journeyMilestones = pgTable('journey_milestones', {
   period: varchar('period', { length: 120 }).notNull(),
   areaTag: varchar('area_tag', { length: 80 }).notNull(),
   description: text('description').notNull(),
+  imageUrl: text('image_url'),
+  externalLink: text('external_link'),
   sortOrder: integer('sort_order').notNull().default(0),
   published: boolean('published').notNull().default(true),
 })
@@ -153,6 +179,7 @@ export const services = pgTable('services', {
   tierLabel: varchar('tier_label', { length: 120 }).notNull(),
   description: text('description').notNull(),
   technologies: jsonb('technologies').$type<string[]>().notNull().default([]),
+  exampleSlugs: jsonb('example_slugs').$type<string[]>().notNull().default([]),
   sortOrder: integer('sort_order').notNull().default(0),
   published: boolean('published').notNull().default(true),
 })

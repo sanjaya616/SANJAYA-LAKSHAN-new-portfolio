@@ -40,7 +40,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=Nunito:wght@400;700;900&display=block" rel="stylesheet">
     
-    <link rel="stylesheet" href="./style/index.styl">
+    <link rel="stylesheet" href="/style/index.styl">
 
     <link rel="icon" type="image/png" href="/favicons/favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="/favicons/favicon.svg" loading="lazy" />
@@ -79,6 +79,7 @@
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="projects">Projects</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="skills">Skills</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="journey">Journey</button>
+                <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="experience">Experience</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="services">Services</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="contact">Contact</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="guide">Quick Guide</button>
@@ -117,6 +118,12 @@
                 <button data-name="next" class="js-button next"></button>
                 <button data-name="open" class="js-button open"></button>
                 <button data-name="close" class="js-button close"></button>
+            </div>
+            <div class="touch-drive-controls" role="group" aria-label="Driving action buttons">
+                <button type="button" class="touch-drive-btn js-touch-drive-btn is-drift" data-action="drift" aria-label="Hold to drift">DRIFT</button>
+                <button type="button" class="touch-drive-btn js-touch-drive-btn is-brake" data-action="brake" aria-label="Hold to brake">BRAKE</button>
+                <button type="button" class="touch-drive-btn js-touch-drive-btn is-jump" data-action="jump" aria-label="Jump car">JUMP</button>
+                <button type="button" class="touch-drive-btn js-touch-drive-btn is-respawn" data-action="respawn" aria-label="Respawn car">RESPAWN</button>
             </div>
         </div>
 
@@ -562,8 +569,8 @@
                                                             <td>Activate hydraulics</td>
                                                         </tr>
                                                         <tr>
-                                                            <td><span class="key">LEFT CLICK (DRAG)</span></td>
-                                                            <td>Orbit chase camera</td>
+                                                            <td><span class="key">SCROLL WHEEL</span></td>
+                                                            <td>Adjust chase camera distance</td>
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">C</span></td>
@@ -585,15 +592,15 @@
                                                     <tbody>
                                                         <tr>
                                                             <td><span class="key">One finger</span></td>
-                                                            <td>Move the car</td>
+                                                            <td>Steer &amp; drive car</td>
                                                         </tr>
                                                         <tr>
-                                                            <td><span class="key">Two fingers</span></td>
-                                                            <td>Move camera / zoom</td>
+                                                            <td><span class="key">Brake / Drift</span></td>
+                                                            <td>Touch drive buttons (bottom right)</td>
                                                         </tr>
                                                         <tr>
-                                                            <td><span class="key">Tap (on the car)</span></td>
-                                                            <td>Jump</td>
+                                                            <td><span class="key">Jump / Respawn</span></td>
+                                                            <td>Touch action buttons or tap car</td>
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">Camera button</span></td>
@@ -657,7 +664,7 @@
                                                                 <span class="is-gamepad-button is-xbox key">LB / RB</span>
                                                                 <span class="is-gamepad-button is-playstation key">L1 / R1</span>
                                                             </td>
-                                                            <td>Hydraulics</td>
+                                                            <td>Hydraulics / Handbrake Drift (R1)</td>
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">Joystick Left</span></td>
@@ -668,12 +675,8 @@
                                                             <td>Honk</td>
                                                         </tr>
                                                         <tr>
-                                                            <td><span class="key">Joystick Right</span></td>
-                                                            <td>Move camera</td>
-                                                        </tr>
-                                                        <tr>
                                                             <td><span class="key">Joystick Right (press)</span></td>
-                                                            <td>Switch camera view</td>
+                                                            <td>Switch Chase / 1st Person</td>
                                                         </tr>
                                                         <tr>
                                                             <td><span class="key">Select</span></td>
@@ -1040,6 +1043,6 @@
 
     </div>
 
-    <script type="module" src="./index.js"></script>
+    <script type="module" src="/index.js"></script>
 </body>
 </html>

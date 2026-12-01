@@ -419,11 +419,39 @@ async function runDesktopAndMobileChecks()
         await page.locator('.js-modal[data-name="project-detail"] .js-close').click({ force: true })
         await page.waitForTimeout(350)
 
-        // Toggle Reader View -> Check Classic Website, Contact form, Dedicated Case Study /projects/:slug & /admin
+        // Toggle Reader View -> Check Classic Website, Showcase Filters, Experience, Contact form, Dedicated Case Study /projects/:slug & /admin
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => document.documentElement.classList.contains('is-portfolio-reader'))
         const readerProjects = await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count()
         assert.equal(readerProjects, 11, 'Reader View must render all 11 projects')
+
+        // Technology filter dropdown + Clear reset in Reader Projects
+        await page.locator('#accessible-portfolio #reader-projects .js-project-tech-filter').selectOption('PHP')
+        const phpReaderCount = await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count()
+        assert.ok(phpReaderCount >= 1 && phpReaderCount < 11, `PHP tech filter must narrow projects (got ${phpReaderCount})`)
+        await page.locator('#accessible-portfolio #reader-projects .js-project-clear').click({ force: true })
+        assert.equal(await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count(), 11, 'Clear button must restore all 11 projects')
+
+        // Conditional Resume/Full CV absence when null in profile
+        const downloadBtns = await page.locator('#accessible-portfolio #reader-home a:has-text("Download Resume"), #accessible-portfolio #reader-home a:has-text("Download Full CV")').count()
+        assert.equal(downloadBtns, 0, 'Resume/CV buttons must be omitted when URLs are null')
+
+        // Cross-project gallery lightbox with Prev/Next navigation on /projects
+        assert.ok(await page.locator('#accessible-portfolio #reader-projects .js-open-showcase-lightbox').count() >= 11, 'Cross-project gallery must render')
+        await page.locator('#accessible-portfolio #reader-projects .js-open-showcase-lightbox').first().click({ force: true })
+        await page.waitForSelector('.js-lightbox-backdrop')
+        const counterBefore = await page.locator('.js-lightbox-backdrop .lightbox-counter').textContent()
+        await page.locator('.js-lightbox-backdrop .js-lightbox-next').click({ force: true })
+        const counterAfter = await page.locator('.js-lightbox-backdrop .lightbox-counter').textContent()
+        assert.notEqual(counterAfter, counterBefore, 'Lightbox Next button must advance image counter')
+        await page.locator('.js-lightbox-backdrop .js-close-lightbox').click({ force: true })
+
+        // Experience accordion toggle
+        const secondExpToggle = page.locator('#accessible-portfolio #reader-experience .js-exp-toggle').nth(1)
+        await secondExpToggle.click({ force: true })
+        assert.equal(await secondExpToggle.getAttribute('aria-expanded'), 'true', 'Experience accordion item must expand cleanly')
+        assert.ok(await page.locator('#accessible-portfolio #reader-highlights article, #accessible-portfolio #reader-highlights .portfolio-card').count() >= 4, 'Highlights section must render cards')
+        assert.ok(await page.locator('#accessible-portfolio #reader-certifications .certification-ready-card, #accessible-portfolio #reader-certifications .portfolio-card').count() >= 1, 'Certifications ready state must render')
 
         // Copy Email check
         await page.locator('#accessible-portfolio .js-copy-email').first().click({ force: true })
@@ -437,6 +465,8 @@ async function runDesktopAndMobileChecks()
         await page.waitForSelector('.case-study-page .case-study-title')
         const caseStudyHeading = await page.locator('.case-study-title').textContent()
         assert.ok(caseStudyHeading && caseStudyHeading.trim().length > 2, 'Dedicated /projects/:slug page must render title')
+        const caseStudyBodyText = await page.locator('.case-study-page').textContent()
+        assert.ok(caseStudyBodyText.includes('Problem Solved') && caseStudyBodyText.includes('Lessons Learned') && caseStudyBodyText.includes('Related Projects'), 'Case study must render full sections')
 
         // Open lightbox on case study gallery
         if(await page.locator('.js-open-lightbox').count() > 0)
@@ -447,11 +477,16 @@ async function runDesktopAndMobileChecks()
         }
 
         // Navigate back to Projects & test /admin sign-in card
-        await page.locator('.js-back-projects').click({ force: true })
+        await page.locator('.js-back-projects').first().click({ force: true })
         await page.waitForFunction(() => window.location.pathname === '/projects')
         await page.locator('.js-classic-admin-btn').click({ force: true })
         await page.waitForFunction(() => window.location.pathname === '/admin')
         await page.waitForSelector('#admin-cms-root')
+
+        // Invalid slug route check (SPA navigation -> 404 Not Found UI cleanly)
+        await page.evaluate(() => window.game.portfolioUI.navigateToRoute('/projects/non-existent-case-study-check'))
+        await page.waitForSelector('.not-found-section')
+        assert.ok((await page.locator('.not-found-section').textContent()).includes('Page Not Found'), 'Invalid project slug must show clean 404 view')
 
         // Return to Classic Home & toggle back to 3D World
         await page.locator('.js-reader-toggle').click({ force: true })

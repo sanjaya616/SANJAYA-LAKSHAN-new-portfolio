@@ -24,6 +24,7 @@ export class VisualVehicle
         this.setAntenna()
         this.setBoostTrails()
         this.setBoostAnimation()
+        this.setDriftSmoke()
         this.setScreenPosition()
         this.setPaints()
 
@@ -55,6 +56,14 @@ export class VisualVehicle
         for(const wheel of this.wheels.items)
         {
             this.game.tracks.remove(wheel.groundTrack)
+        }
+
+        if(this.driftSmoke)
+        {
+            for(const puff of this.driftSmoke.pool)
+                puff.mesh.removeFromParent()
+            this.driftSmoke.geometry.dispose()
+            this.driftSmoke.material.dispose()
         }
     }
 
@@ -418,6 +427,109 @@ export class VisualVehicle
         }
     }
 
+    setDriftSmoke()
+    {
+        this.driftSmoke = {}
+        this.driftSmoke.pool = []
+        this.driftSmoke.cursor = 0
+        this.driftSmoke.timer = 0
+        this.driftSmoke.geometry = new THREE.SphereGeometry(0.32, 7, 6)
+        this.driftSmoke.material = new THREE.MeshBasicNodeMaterial({
+            color: '#F5E9D4',
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false
+        })
+
+        for(let i = 0; i < 24; i++)
+        {
+            const mat = this.driftSmoke.material.clone()
+            const mesh = new THREE.Mesh(this.driftSmoke.geometry, mat)
+            mesh.visible = false
+            mesh.userData.preventPreRender = true
+            this.game.scene.add(mesh)
+            this.driftSmoke.pool.push({
+                mesh,
+                mat,
+                active: false,
+                age: 0,
+                life: 0.65,
+                vx: 0,
+                vy: 0,
+                vz: 0,
+                startScale: 0.55
+            })
+        }
+    }
+
+    spawnDriftPuff(x, y, z, vx, vy, vz, intensity)
+    {
+        const puff = this.driftSmoke.pool[this.driftSmoke.cursor]
+        this.driftSmoke.cursor = (this.driftSmoke.cursor + 1) % this.driftSmoke.pool.length
+        puff.active = true
+        puff.age = 0
+        puff.life = 0.45 + Math.random() * 0.3
+        puff.vx = vx
+        puff.vy = vy
+        puff.vz = vz
+        puff.startScale = 0.45 + intensity * 0.45
+        puff.mesh.position.set(x, y, z)
+        puff.mesh.scale.setScalar(puff.startScale)
+        puff.mat.opacity = 0.25 + intensity * 0.35
+        puff.mesh.visible = true
+    }
+
+    updateDriftSmoke(dt, physicalVehicle)
+    {
+        if(!this.driftSmoke)
+            return
+
+        const intensity = physicalVehicle.driftIntensity || 0
+        if(intensity > 0.22 && physicalVehicle.wheels.inContactCount >= 2)
+        {
+            this.driftSmoke.timer += dt
+            if(this.driftSmoke.timer >= 0.045)
+            {
+                this.driftSmoke.timer = 0
+                for(let i = 2; i < 4; i++)
+                {
+                    const pw = physicalVehicle.wheels.items[i]
+                    if(pw.inContact && pw.contactPoint)
+                    {
+                        this.spawnDriftPuff(
+                            pw.contactPoint.x + (Math.random() - 0.5) * 0.25,
+                            pw.contactPoint.y + 0.22,
+                            pw.contactPoint.z + (Math.random() - 0.5) * 0.25,
+                            -physicalVehicle.forward.x * 1.4 + (Math.random() - 0.5) * 1.2,
+                            0.8 + Math.random() * 0.8,
+                            -physicalVehicle.forward.z * 1.4 + (Math.random() - 0.5) * 1.2,
+                            intensity
+                        )
+                    }
+                }
+            }
+        }
+
+        for(const puff of this.driftSmoke.pool)
+        {
+            if(!puff.active)
+                continue
+            puff.age += dt
+            if(puff.age >= puff.life)
+            {
+                puff.active = false
+                puff.mesh.visible = false
+                continue
+            }
+            const t = puff.age / puff.life
+            puff.mesh.position.x += puff.vx * dt
+            puff.mesh.position.y += puff.vy * dt
+            puff.mesh.position.z += puff.vz * dt
+            puff.mesh.scale.setScalar(puff.startScale + t * 1.35)
+            puff.mat.opacity = (1 - t) * 0.45
+        }
+    }
+
     setScreenPosition()
     {
         this.screenPosition = new THREE.Vector2(0, 0)
@@ -426,22 +538,23 @@ export class VisualVehicle
     update()
     {
         const physicalVehicle = this.game.physicalVehicle
+        const dt = Math.min(this.game.ticker.deltaScaled || 0.016, 0.05)
         
         // Chassis
         this.parts.chassis.position.copy(physicalVehicle.position)
         this.parts.chassis.quaternion.copy(physicalVehicle.quaternion)
         
         // Wheels
-        this.wheels.steering += ((this.game.player.steering * physicalVehicle.steeringAmplitude) - this.wheels.steering) * this.game.ticker.deltaScaled * 16
+        const targetVisualSteer = physicalVehicle.currentSteer ?? (this.game.player.steering * physicalVehicle.steeringAmplitude)
+        this.wheels.steering += (targetVisualSteer - this.wheels.steering) * dt * 18
 
         const wheelsRotation = (physicalVehicle.forwardSpeed) / physicalVehicle.wheels.settings.radius * 0.006
+        const rearDriftIntensity = physicalVehicle.isDrifting ? (1 + (physicalVehicle.driftIntensity || 0) * 1.1) : 1
 
         for(let i = 0; i < 4; i++)
         {
             const visualWheel = this.wheels.items[i]
             const physicalWheel = physicalVehicle.wheels.items[i]
-
-            // visualWheel.container.position.copy(physicalWheel.basePosition)
 
             if(!this.game.inputs.actions.get('brake').active || this.game.inputs.actions.get('forward').active || this.game.inputs.actions.get('backward').active)
             {
@@ -462,7 +575,7 @@ export class VisualVehicle
             wheelY = Math.min(wheelY, -0.5)
 
             visualWheel.container.position.x = physicalWheel.basePosition.x
-            visualWheel.container.position.y += (wheelY - visualWheel.container.position.y) * 25 * this.game.ticker.deltaScaled
+            visualWheel.container.position.y += (wheelY - visualWheel.container.position.y) * 25 * dt
             visualWheel.container.position.z = physicalWheel.basePosition.z
 
             if(visualWheel.suspension)
@@ -471,12 +584,17 @@ export class VisualVehicle
                 visualWheel.suspension.scale.y = suspensionScale
             }
 
-            // Ground tracks
-            visualWheel.groundTrack.update(physicalWheel.contactPoint, physicalWheel.inContact)
+            // Ground tracks (boosted rear marks during drift)
+            visualWheel.groundTrack.update(
+                physicalWheel.contactPoint,
+                physicalWheel.inContact,
+                i >= 2 ? rearDriftIntensity : 1
+            )
         }
 
-        // Main ground track
+        // Main ground track & drift smoke
         this.mainGroundTrack.update(physicalVehicle.position, physicalVehicle.position.y < 1.5)
+        this.updateDriftSmoke(dt, physicalVehicle)
 
         // Antenna
         if(this.antenna)
@@ -489,11 +607,11 @@ export class VisualVehicle
             const antennaTargetDistance = this.antenna.target.distanceTo(physicalVehicle.position)
             
             const antennaRotationSpeed = remapClamp(antennaTargetDistance, 50, 5, 1, 10)
-            this.antenna.headAxle.rotation.z += this.game.ticker.deltaScaled * antennaRotationSpeed
+            this.antenna.headAxle.rotation.z += dt * antennaRotationSpeed
         }
 
-        // Stop/back lights
-        if(this.game.player.braking)
+        // Stop/back lights (lit for brake OR handbrake)
+        if(this.game.player.braking || this.game.player.handbraking)
         {
             if(this.parts.stopLights)
                 this.parts.stopLights.visible = true

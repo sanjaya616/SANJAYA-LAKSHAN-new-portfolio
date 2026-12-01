@@ -160,7 +160,7 @@ export class Nipple
                         (pointer.current.x / this.game.viewport.width) * 2 - 1,
                         - ((pointer.current.y / this.game.viewport.height) * 2 - 1),
                     )
-                    this.raycaster.setFromCamera(ndcPointer, this.game.view.defaultCamera)
+                    this.raycaster.setFromCamera(ndcPointer, this.game.view.camera)
 
                     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), - this.position.y)
                     const intersect = new THREE.Vector3()

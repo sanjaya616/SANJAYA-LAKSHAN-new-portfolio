@@ -19,6 +19,8 @@ export class Player
         this.steering = 0
         this.boosting = 0
         this.braking = 0
+        this.handbraking = 0
+        this.touchControls = { brake: false, drift: false }
         this.suspensions = ['low', 'low', 'low', 'low']
 
         const respawn = this.game.respawns.getDefault()
@@ -132,11 +134,12 @@ export class Player
                 onPlaying: (item) =>
                 {
                     const directionRatio = (1 - Math.abs(this.game.physicalVehicle.forwardRatio)) * 0.6
+                    const driftBoost = (this.game.physicalVehicle.driftIntensity || 0) * 0.9
                     
-                    let brakeEffect = Math.max(directionRatio, this.game.player.braking) * this.game.physicalVehicle.xzSpeed * 0.15 * this.game.physicalVehicle.wheels.inContactCount / 4
+                    let brakeEffect = Math.max(directionRatio, this.game.player.braking, driftBoost) * this.game.physicalVehicle.xzSpeed * 0.15 * this.game.physicalVehicle.wheels.inContactCount / 4
                     brakeEffect = clamp(brakeEffect, 0, 1)
 
-                    const volume = brakeEffect * 0.4
+                    const volume = brakeEffect * 0.45
                     const delta = volume - item.volume
 
                     if(delta > 0)
@@ -224,11 +227,12 @@ export class Player
             { name: 'left',                  categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.ArrowLeft', 'Keyboard.KeyA', 'Gamepad.left' ] },
             { name: 'boost',                 categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.ShiftLeft', 'Keyboard.ShiftRight', 'Gamepad.circle' ] },
             { name: 'brake',                 categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.KeyB', 'Keyboard.ControlLeft', 'Gamepad.square' ] },
+            { name: 'handbrake',             categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Space', 'Gamepad.r1' ] },
             { name: 'respawn',               categories: [ 'wandering',                       ], keys: [ 'Keyboard.KeyR', 'Gamepad.select' ] },
-            { name: 'suspensions',           categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad5', 'Keyboard.Space', 'Gamepad.triangle' ] },
+            { name: 'suspensions',           categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.KeyJ', 'Keyboard.Numpad5', 'Gamepad.triangle' ] },
             { name: 'suspensionsFront',      categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad8' ] },
             { name: 'suspensionsBack',       categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad2' ] },
-            { name: 'suspensionsRight',      categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad6', 'Gamepad.r1' ] },
+            { name: 'suspensionsRight',      categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad6' ] },
             { name: 'suspensionsLeft',       categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad4', 'Gamepad.l1' ] },
             { name: 'suspensionsFrontLeft',  categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad7', 'Keyboard.Digit2' ] },
             { name: 'suspensionsFrontRight', categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad9', 'Keyboard.Digit3' ] },
@@ -237,6 +241,9 @@ export class Player
             { name: 'interact',              categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.Enter', 'Keyboard.KeyE', 'Keyboard.KeyF', 'Gamepad.cross' ] },
             { name: 'honk',                  categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.KeyH', 'Gamepad.l3' ] },
         ])
+
+        // Mobile Touch Drive Controls (Brake, Drift, Jump, Respawn)
+        this.bindMobileDriveControls()
 
         // Respawn
         this.game.inputs.events.on('respawn', (action) =>
@@ -323,6 +330,48 @@ export class Player
                 for(let i = 0; i < 4; i++)
                     this.suspensions[i] = 'low'
             }, 200)
+        })
+    }
+
+    bindMobileDriveControls()
+    {
+        const ib = this.game.inputs.interactiveButtons
+        if(!ib)
+            return
+
+        ib.events.on('brakeStart', () =>
+        {
+            this.touchControls.brake = true
+        })
+        ib.events.on('brakeEnd', () =>
+        {
+            this.touchControls.brake = false
+        })
+        ib.events.on('driftStart', () =>
+        {
+            this.touchControls.drift = true
+        })
+        ib.events.on('driftEnd', () =>
+        {
+            this.touchControls.drift = false
+        })
+        ib.events.on('jumpTap', () =>
+        {
+            if(this.state !== Player.STATE_DEFAULT)
+                return
+            for(let i = 0; i < 4; i++)
+                this.suspensions[i] = 'high'
+            this.sounds.suspensions.play(4)
+            setTimeout(() =>
+            {
+                for(let i = 0; i < 4; i++)
+                    this.suspensions[i] = 'low'
+            }, 220)
+        })
+        ib.events.on('respawnTap', () =>
+        {
+            if(this.state === Player.STATE_DEFAULT)
+                this.respawn()
         })
     }
 
@@ -525,6 +574,7 @@ export class Player
         this.steering = 0
         this.boosting = 0
         this.braking = 0
+        this.handbraking = 0
 
         if(this.state !== Player.STATE_DEFAULT)
             return
@@ -545,9 +595,15 @@ export class Player
             this.boosting = 1
 
         /**
+         * Handbrake / Drift
+         */
+        if(this.game.inputs.actions.get('handbrake').active || this.touchControls.drift)
+            this.handbraking = 1
+
+        /**
          * Braking
          */
-        if(this.game.inputs.actions.get('brake').active)
+        if(this.game.inputs.actions.get('brake').active || this.touchControls.brake)
         {
             this.accelerating = 0
             this.braking = 1

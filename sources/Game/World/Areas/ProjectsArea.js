@@ -76,7 +76,8 @@ export class ProjectsArea extends Area
 
     getProjects()
     {
-        return portfolioStore.projects?.length ? portfolioStore.projects : []
+        const list = portfolioStore.projects?.length ? portfolioStore.projects : []
+        return list.filter(p => p.published !== false)
     }
 
     getProjectImages(project)
