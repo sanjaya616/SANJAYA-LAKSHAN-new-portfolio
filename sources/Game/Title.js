@@ -6,13 +6,14 @@ export class Title
     {
         this.game = Game.getInstance()
 
-        this.interval = 1 / 30
+        this.interval = 1/60
         this.lastTime = 0
         this.offset = 0
         this.offsetRounded = 0
-        this.length = 26
-        this.carPosition = 8
-        this.objectInterval = 14
+        this.index = 0
+        this.length = 30
+        this.carPosition = 10
+        this.objectInterval = 18
 
         this.game.ticker.events.on('tick', () =>
         {
@@ -22,16 +23,6 @@ export class Title
 
     update()
     {
-        // Preserve SEO document.title on Classic Website, /projects/:slug, /admin, and /404 routes
-        if(
-            document.documentElement.classList.contains('is-portfolio-reader') ||
-            document.documentElement.classList.contains('is-webgl-fallback') ||
-            window.location.pathname !== '/'
-        )
-        {
-            return
-        }
-
         this.offset += this.game.physicalVehicle.forwardSpeed * this.game.ticker.deltaScaled
         const offsetRounded = Math.floor(this.offset)
 
@@ -41,17 +32,74 @@ export class Title
         {
             this.lastTime = this.game.ticker.elapsed
             this.offsetRounded = offsetRounded
-
-            const chars = Array(this.length).fill(' ')
-
+            
+            const line = []
+            
+            // Create base line (with potential overlapping)
             for(let i = 0; i < this.length; i++)
             {
+                if(i === this.carPosition)
+                {
+                    line.push({ character: '🚗', size: 4, position: i })
+                }
+
                 if((i - offsetRounded) % this.objectInterval === 0)
-                    chars[i] = '🌳'
+                {
+                    line.push({ character: '🌳', size: 4, position: i })
+                }
             }
 
-            chars[this.carPosition] = '🚗'
-            document.title = 'Sanjaya ' + chars.join('')
+            // Move items away from each other
+            for(let i = 0; i < line.length - 1; i++)
+            {
+                const leftItem = line[i]
+                const rightItem = line[i+1]
+
+                if(leftItem.position + leftItem.size > rightItem.position)
+                {
+                    const overlapLength = leftItem.position + leftItem.size - rightItem.position
+                    let leftDelta = Math.ceil(overlapLength / 2)
+
+                    if(leftItem.position - leftDelta < 0)
+                        leftDelta = 0
+
+                    const rightDelta = overlapLength - leftDelta
+
+                    leftItem.position -= leftDelta
+                    rightItem.position += rightDelta
+                }
+            }
+
+            // Formated final title
+            let title = Array(this.length).fill(' ')
+            for(let i = 0; i < line.length; i++)
+            {
+                const item = line[i]
+                title.splice(item.position, item.size, item.character)
+
+                for(let j = i + 1; j < line.length; j++)
+                {
+                    const nextItem = line[j]
+                    nextItem.position -= item.size - 1
+                }
+            }
+
+            
+            document.title = 'Sanjaya' + title.join('')
         }
     }
 }
+
+// 🌳 = 11
+// . = 40
+// ⚬ = ?
+// ● = ?
+// • = ?
+// ˚ = ?
+// ◦ = ?
+// ° = ?
+// ○ = ?
+// º = ?
+// o = ?
+// ∘ = ?
+//  ۪ = ?

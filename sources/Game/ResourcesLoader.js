@@ -27,13 +27,13 @@ export class ResourcesLoader
         else if(_type === 'textureKtx')
         {
             loader = new KTX2Loader()
-            loader.setTranscoderPath('/basis/')
+            loader.setTranscoderPath('./basis/')
             loader.detectSupport(this.game.rendering.renderer)
         }
         else if(_type === 'draco')
         {
             loader = new DRACOLoader()
-            loader.setDecoderPath('/draco/')
+            loader.setDecoderPath('./draco/')
             loader.preload()
         }
         else if(_type === 'gltf')
@@ -86,10 +86,10 @@ export class ResourcesLoader
             }
 
             // Error
-            const error = (_file) =>
+            const onError = (targetFile, err) =>
             {
-                console.log(`Resources > Couldn't load file ${_file[1]}`)
-                reject(_file[1])
+                console.error(`Resources > Couldn't load file ${targetFile[1]}`, err)
+                reject(new Error(`Failed to load ${targetFile[1]}: ${err?.message || err}`))
             }
 
             // Each file
@@ -108,15 +108,14 @@ export class ResourcesLoader
                 else
                 {
                     const loader = this.getLoader(_file[2])
-                    const assetUrl = (/^(https?:|data:|\/)/i.test(_file[1])) ? _file[1] : `/${_file[1]}`
                     loader.load(
-                        assetUrl,
+                        _file[1],
                         resource => {
                             save(_file, resource)
                             progress()
                         },
                         undefined,
-                        error
+                        (err) => onError(_file, err)
                     )
                 }
             }

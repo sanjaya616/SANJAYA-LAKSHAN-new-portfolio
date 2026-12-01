@@ -1,0 +1,8 @@
+{
+  "name": "sanjaya-lakshan-portfolio",
+  "description": "Sanjaya Lakshan — Software Engineering student and freelance developer from Sri Lanka. Interactive 3D portfolio featuring projects, skills, milestones, and services.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

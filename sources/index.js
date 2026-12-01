@@ -7,7 +7,6 @@ if(import.meta.env.VITE_LOG)
         ...consoleLog
     )
 
-if(import.meta.env.VITE_GAME_PUBLIC)
-    window.game = new Game()
-else
-    new Game()
+const game = new Game()
+if(import.meta.env.VITE_GAME_PUBLIC !== 'false')
+    window.game = game

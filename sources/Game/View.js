@@ -1,11 +1,15 @@
 import * as THREE from 'three/webgpu'
+import CameraControls from 'camera-controls'
 import { Game } from './Game.js'
 import { Events } from './Events.js'
-import { clamp, lerp, remap, smoothstep, smallestAngle } from './utilities/maths.js'
+import { clamp, lerp, remap, smoothstep } from './utilities/maths.js'
 import { mix, uniform, vec4, Fn, positionGeometry, attribute } from 'three/tsl'
 import gsap from 'gsap'
 import { Pointer } from './Inputs/Pointer.js'
 import { alea } from 'seedrandom'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+
+CameraControls.install({ THREE })
 
 const rng = new alea('speedLines')
 
@@ -13,10 +17,14 @@ export class View
 {
     static MODE_DEFAULT = 1
     static MODE_FIRST_PERSON = 2
+    static MODE_EAGLE_EYE = 3
+    static MODE_FREE = 4
 
     static MODES = [
         { id: View.MODE_DEFAULT, key: 'chase', label: 'CHASE' },
         { id: View.MODE_FIRST_PERSON, key: 'firstPerson', label: 'FIRST PERSON' },
+        { id: View.MODE_EAGLE_EYE, key: 'eagleEye', label: 'EAGLE EYE' },
+        { id: View.MODE_FREE, key: 'free', label: 'FREE ORBIT' },
     ]
 
     constructor(idealRatio = 1920 / 1080)
@@ -44,8 +52,9 @@ export class View
 
         this._targetPos = new THREE.Vector3()
         this._targetQuat = new THREE.Quaternion()
-        this._targetFov = 26
+        this._targetFov = 25
         this._chaseLookTarget = new THREE.Vector3()
+        this._eagleLookTarget = new THREE.Vector3()
         this._worldUp = new THREE.Vector3(0, 1, 0)
 
         if(this.game.debug.active)
@@ -63,6 +72,8 @@ export class View
                     {
                         chase: View.MODE_DEFAULT,
                         firstPerson: View.MODE_FIRST_PERSON,
+                        eagleEye: View.MODE_EAGLE_EYE,
+                        free: View.MODE_FREE,
                     }
                 }
             ).on('change', () =>
@@ -77,8 +88,9 @@ export class View
         this.setRoll()
         this.setCameras()
         this.setOptimalArea()
-        this.setChase()
+        this.setFree()
         this.setFirstPerson()
+        this.setEagleEye()
         this.setTransition()
         this.setCinematic()
         this.setSpeedLines()
@@ -115,6 +127,22 @@ export class View
                 this.cycleMode()
             }
         })
+
+        // Debug free-cam toggle
+        if(this.game.debug.active)
+        {
+            this.game.inputs.addActions([
+                { name: 'viewToggle', categories: [], keys: [ 'Keyboard.KeyV' ] }
+            ])
+
+            this.game.inputs.events.on('viewToggle', (action) =>
+            {
+                if(action.active)
+                {
+                    this.toggleMode()
+                }
+            })
+        }
     }
 
     getModeMeta(mode = this.mode)
@@ -124,7 +152,7 @@ export class View
 
     toggleMode()
     {
-        this.cycleMode()
+        this.setMode(this.mode === View.MODE_FREE ? View.MODE_DEFAULT : View.MODE_FREE)
     }
 
     cycleMode(step = 1)
@@ -137,9 +165,11 @@ export class View
 
     setMode(mode, { immediate = false } = {})
     {
-        const nextMeta = View.MODES.find(item => item.id === mode) || View.MODES[0]
+        const nextMeta = View.MODES.find(item => item.id === mode)
+        if(!nextMeta)
+            return
 
-        if(this.transition && this.mode !== nextMeta.id)
+        if(this.transition && this.mode !== mode)
         {
             this.transition.fromPosition.copy(this.camera.position)
             this.transition.fromQuaternion.copy(this.camera.quaternion)
@@ -148,15 +178,42 @@ export class View
 
         this.mode = nextMeta.id
         document.documentElement.dataset.cameraMode = nextMeta.key
-        this.focusPoint.isTracking = true
+
+        if(this.mode !== View.MODE_FREE)
+            this.focusPoint.isTracking = true
+
         this.focusPoint.smoothedPosition.copy(this.focusPoint.position)
 
-        if(this.mode === View.MODE_FIRST_PERSON && this.firstPerson)
+        // Configure Free Orbit CameraControls from current pose cleanly
+        const isFree = this.mode === View.MODE_FREE
+        this.freeMode.enabled = isFree
+        if(isFree)
         {
-            this.firstPerson.initialized = false
+            const target = this.focusPoint.trackedPosition
+            const pos = this.camera.position
+            const dist = pos.distanceTo(target)
+            if(dist < 3.5)
+            {
+                // Offset gently up & back when switching into Free Orbit from hood camera
+                const pv = this.game.physicalVehicle
+                if(pv)
+                {
+                    this._v0.copy(pv.forward).multiplyScalar(-8).addScaledVector(this._worldUp, 4.5).add(target)
+                }
+                else
+                {
+                    this._v0.copy(target).add(this._v1.set(0, 6, 8))
+                }
+                this.freeMode.setLookAt(this._v0.x, this._v0.y, this._v0.z, target.x, target.y, target.z, false)
+            }
+            else
+            {
+                this.freeMode.setLookAt(pos.x, pos.y, pos.z, target.x, target.y, target.z, false)
+            }
+            this.freeMode.update(0)
         }
 
-        // Smooth GSAP transition between Chase and First Person
+        // Smooth GSAP transition between camera modes
         if(this.transition)
         {
             const skipAnimation = immediate || this.game.quality?.reducedMotion
@@ -174,7 +231,7 @@ export class View
                 this.transition.active = true
                 this.transition.tween = gsap.to(this.transition, {
                     weight: 0,
-                    duration: 0.58,
+                    duration: 0.62,
                     ease: 'power3.out',
                     overwrite: true,
                     onComplete: () =>
@@ -185,12 +242,13 @@ export class View
             }
         }
 
+        // Keep road & distant scenery razor sharp in non-chase modes
         if(this.game.rendering?.cheapDOFPass?.strength && !this.cinematic?.active)
         {
             const targetDOF = this.mode === View.MODE_DEFAULT ? 1.5 : 0
             gsap.to(this.game.rendering.cheapDOFPass.strength, {
                 value: targetDOF,
-                duration: immediate ? 0 : 0.42,
+                duration: immediate ? 0 : 0.45,
                 ease: 'power2.out',
                 overwrite: true
             })
@@ -212,30 +270,32 @@ export class View
         }
     }
 
-    setChase()
-    {
-        this.chase = {
-            yaw: Math.PI * 0.25,
-            lookYawOffset: 0,
-            lookPitchOffset: 0,
-            fovBase: 27,
-            initialized: false
-        }
-    }
-
     setFirstPerson()
     {
         this.firstPerson = {
-            fovBase: 62,
+            fovBase: 60,
             fovBoostAdd: 8,
             steerYaw: 0,
             steerRoll: 0,
             pitchOffset: 0,
             reverseBlend: 0,
+            heightOffset: 0,
             smoothedY: 1.5,
             smoothedPos: new THREE.Vector3(),
             smoothedForward: new THREE.Vector3(1, 0, 0),
             initialized: false
+        }
+    }
+
+    setEagleEye()
+    {
+        this.eagleEye = {
+            fov: 36,
+            height: 38,
+            minHeight: 24,
+            maxHeight: 58,
+            smoothedHeight: 38,
+            lookAhead: new THREE.Vector3()
         }
     }
 
@@ -321,10 +381,12 @@ export class View
 
     resolveTerrainAndStaticCollision(origin, targetPos, minClearance = 0.75)
     {
+        // Keep camera cleanly above terrain heightfield and water
         const groundY = this.getGroundHeightAt(targetPos.x, targetPos.z)
         if(targetPos.y < groundY + minClearance)
             targetPos.y = groundY + minClearance
 
+        // Optional Rapier static-geometry line-of-sight guard
         const physicsWorld = this.game.physics?.world
         const RAPIER = this.game.RAPIER
         if(!physicsWorld || !RAPIER)
@@ -346,6 +408,7 @@ export class View
         this._ray.dir.y = this._v3.y
         this._ray.dir.z = this._v3.z
 
+        // Query static colliders only (ignores vehicle and movable props)
         const excludeBody = this.game.physicalVehicle?.chassis?.physical?.body
         const hit = physicsWorld.castRay(
             this._ray,
@@ -359,10 +422,11 @@ export class View
 
         if(hit && hit.timeOfImpact > 0.6 && hit.timeOfImpact < distance - 0.35)
         {
+            // Gently pull forward or elevate slightly depending on vertical offset
             if(this.mode === View.MODE_DEFAULT)
             {
                 const hitPointY = this._ray.origin.y + this._ray.dir.y * hit.timeOfImpact
-                targetPos.y = Math.max(targetPos.y, hitPointY + 1.45)
+                targetPos.y = Math.max(targetPos.y, hitPointY + 1.4)
             }
             else
             {
@@ -395,9 +459,16 @@ export class View
             'left',
             'boost',
             'brake',
-            'drift',
             'respawn',
             'suspensions',
+            'suspensionsFront',
+            'suspensionsBack',
+            'suspensionsRight',
+            'suspensionsLeft',
+            'suspensionsFrontLeft',
+            'suspensionsFrontRight',
+            'suspensionsBackRight',
+            'suspensionsBackLeft',
             'interact',
             'whisper'
         ]
@@ -414,6 +485,15 @@ export class View
         this.focusPoint.helper.visible = false
         this.focusPoint.helper.userData.preventPreRender = true
         this.game.scene.add(this.focusPoint.helper)
+
+        if(this.game.debug.active)
+        {
+            const zoomDebugPanel = this.debugPanel.addFolder({
+                title: 'Magnet',
+                expanded: true,
+            })
+            zoomDebugPanel.addBinding(this.focusPoint.magnet, 'multiplier', { min: 0, max: 1, step: 0.0001 })
+        }
     }
 
     setOptimalArea()
@@ -455,6 +535,7 @@ export class View
             this.defaultCamera.updateProjectionMatrix()
             this.defaultCamera.updateWorldMatrix()
 
+            // First near/far diagonal
             this.optimalArea.raycaster.setFromCamera(new THREE.Vector2(1, -1), this.defaultCamera)
             this.optimalArea.raycaster.ray.intersectPlane(this.optimalArea.floorPlane, this.optimalArea.nearPosition)
             this.optimalArea.quad2[0].base.x = this.optimalArea.nearPosition.x
@@ -467,6 +548,7 @@ export class View
 
             const centerA = this.optimalArea.nearPosition.clone().lerp(this.optimalArea.farPosition, 0.5)
 
+            // Second near/far diagonal
             this.optimalArea.raycaster.setFromCamera(new THREE.Vector2(-1, -1), this.defaultCamera)
             this.optimalArea.raycaster.ray.intersectPlane(this.optimalArea.floorPlane, this.optimalArea.nearPosition)
             this.optimalArea.quad2[3].base.x = this.optimalArea.nearPosition.x
@@ -479,9 +561,13 @@ export class View
 
             const centerB = this.optimalArea.nearPosition.clone().lerp(this.optimalArea.farPosition, 0.5)
 
+            // Center between the two diagonal centers
             this.optimalArea.basePosition = centerA.clone().lerp(centerB, 0.5)
+
+            // Radius
             this.optimalArea.radius = this.optimalArea.basePosition.distanceTo(this.optimalArea.farPosition)
 
+            // Distances
             this.optimalArea.raycaster.setFromCamera(new THREE.Vector2(0, -1), this.defaultCamera)
             this.optimalArea.raycaster.ray.intersectPlane(this.optimalArea.floorPlane, this.optimalArea.nearPosition)
 
@@ -491,6 +577,7 @@ export class View
             this.optimalArea.nearDistance = this.defaultCamera.position.distanceTo(this.optimalArea.nearPosition)
             this.optimalArea.farDistance = this.defaultCamera.position.distanceTo(this.optimalArea.farPosition)
 
+            // Restore state
             this.defaultCamera.position.copy(savedPosition)
             this.defaultCamera.quaternion.copy(savedQuaternion)
 
@@ -501,12 +588,14 @@ export class View
     setZoom()
     {
         this.zoom = {}
-        this.zoom.baseRatio = 0.62
+        this.zoom.baseRatio = 0.6
         this.zoom.ratio = this.zoom.baseRatio
         this.zoom.smoothedRatio = this.zoom.baseRatio
-        this.zoom.speedAmplitude = -0.35
-        this.zoom.speedEdge = { min: 5, max: 38 }
+        this.zoom.speedAmplitude = -0.4
+        this.zoom.speedEdge = { min: 5, max: 40 }
         this.zoom.sensitivity = 0.05
+        this.zoom.toggle = 0
+        this.zoom.toggleLast = -1
 
         this.game.inputs.addActions([
             { name: 'zoom', categories: [ 'wandering', 'racing' ], keys: [ 'Wheel.roll' ] },
@@ -514,24 +603,56 @@ export class View
 
         this.game.inputs.events.on('zoom', (action) =>
         {
+            if(this.mode === View.MODE_EAGLE_EYE && this.eagleEye)
+            {
+                this.eagleEye.height = clamp(
+                    this.eagleEye.height - action.value * 2.2,
+                    this.eagleEye.minHeight,
+                    this.eagleEye.maxHeight
+                )
+                return
+            }
+
             this.zoom.baseRatio -= action.value * this.zoom.sensitivity
             this.zoom.baseRatio = clamp(this.zoom.baseRatio, 0, 1)
         })
+
+        if(this.game.debug.active)
+        {
+            const zoomDebugPanel = this.debugPanel.addFolder({
+                title: 'Zoom',
+                expanded: false,
+            })
+            zoomDebugPanel.addBinding(this.zoom, 'speedAmplitude', { min: 0, max: 1, step: 0.001 })
+            zoomDebugPanel.addBinding(this.zoom, 'speedEdge', { min: 0, max: 100, step: 0.001 })
+            zoomDebugPanel.addBinding(this.zoom, 'sensitivity', { min: 0, max: 0.5, step: 0.0001 })
+        }
     }
 
     setSpherical()
     {
         this.spherical = {}
-        this.spherical.phi = Math.PI * (this.game.quality.level === 0 ? 0.35 : 0.32)
+        this.spherical.phi = Math.PI * (this.game.quality.level === 0 ? 0.31 : 0.27)
         this.spherical.theta = Math.PI * 0.25
 
         this.spherical.radius = {}
-        this.spherical.radius.edges = { min: 13.5, max: 25 }
+        this.spherical.radius.edges = { min: 15, max: 30 }
         this.spherical.radius.current = lerp(this.spherical.radius.edges.min, this.spherical.radius.edges.max, 1 - this.zoom.smoothedRatio)
-        this.spherical.radius.nonIdealRatioOffset = 8
+        this.spherical.radius.nonIdealRatioOffset = 9
 
         this.spherical.offset = new THREE.Vector3()
         this.spherical.offset.setFromSphericalCoords(this.spherical.radius.current, this.spherical.phi, this.spherical.theta)
+
+        if(this.game.debug.active)
+        {
+            const sphericalDebugPanel = this.debugPanel.addFolder({
+                title: 'Spherical',
+                expanded: false,
+            })
+            sphericalDebugPanel.addBinding(this.spherical, 'phi', { min: 0, max: Math.PI * 0.5, step: 0.001 })
+            sphericalDebugPanel.addBinding(this.spherical, 'theta', { min: -Math.PI, max: Math.PI, step: 0.001 })
+            sphericalDebugPanel.addBinding(this.spherical.radius, 'edges', { min: 0, max: 100, step: 0.001 })
+        }
     }
 
     setRoll()
@@ -548,20 +669,59 @@ export class View
         {
             this.roll.speed = strength * this.roll.kickStrength * (Math.random() < 0.5 ? -1 : 1)
         }
+
+        if(this.game.debug.active)
+        {
+            const rollDebugPanel = this.debugPanel.addFolder({
+                title: 'Roll',
+                expanded: false,
+            })
+            rollDebugPanel
+                .addButton({ title: 'kick' })
+                .on('click', () =>
+                {
+                    this.roll.kick()
+                })
+
+            rollDebugPanel.addBinding(this.roll, 'damping', { min: 0, max: 20, step: 0.1 })
+            rollDebugPanel.addBinding(this.roll, 'pullStrength', { min: 0, max: 400, step: 0.1 })
+            rollDebugPanel.addBinding(this.roll, 'kickStrength', { min: 0, max: 10, step: 0.1 })
+        }
     }
 
     setCameras()
     {
-        this.camera = new THREE.PerspectiveCamera(27, this.game.viewport.ratio, 0.2, 240)
+        this.camera = new THREE.PerspectiveCamera(25, this.game.viewport.ratio, 0.2, 240)
         this.camera.position.setFromSphericalCoords(this.spherical.radius.current, this.spherical.phi, this.spherical.theta)
 
         this.defaultCamera = this.camera.clone()
-        this.game.scene.add(this.camera, this.defaultCamera)
+        this.freeCamera = this.camera.clone()
+        this.freeCamera.fov = 34
+        this.freeCamera.updateProjectionMatrix()
+
+        this.game.scene.add(this.camera, this.defaultCamera, this.freeCamera)
 
         this.cameraHelper = new THREE.CameraHelper(this.defaultCamera)
         this.cameraHelper.visible = false
         this.cameraHelper.userData.preventPreRender = true
         this.game.scene.add(this.cameraHelper)
+
+        if(this.game.debug.active)
+        {
+            this.debugPanel.addBinding(this.cameraHelper, 'visible', { label: 'cameraHelper' })
+        }
+    }
+
+    setFree()
+    {
+        this.freeMode = new CameraControls(this.freeCamera, this.game.domElement)
+        this.freeMode.enabled = this.mode === View.MODE_FREE
+        this.freeMode.smoothTime = 0.075
+        this.freeMode.draggingSmoothTime = 0.075
+        this.freeMode.dollySpeed = 0.25
+        this.freeMode.minDistance = 4
+        this.freeMode.maxDistance = 85
+        this.freeMode.maxPolarAngle = Math.PI * 0.48
     }
 
     setCinematic()
@@ -682,6 +842,16 @@ export class View
         this.speedLines.mesh.frustumCulled = false
         this.speedLines.mesh.renderOrder = 10
         this.game.scene.add(this.speedLines.mesh)
+
+        if(this.game.debug.active)
+        {
+            const folder = this.debugPanel.addFolder({
+                title: 'Speed lines',
+                expanded: false,
+            })
+            folder.addBinding(this.speedLines, 'strength', { label: 'strength', min: 0, max: 1, step: 0.001 })
+            folder.addBinding(this.speedLines.speed, 'value', { label: 'speed', min: 0, max: 100, step: 0.001 })
+        }
     }
 
     resize()
@@ -693,6 +863,9 @@ export class View
 
         this.defaultCamera.aspect = this.game.viewport.width / this.game.viewport.height
         this.defaultCamera.updateProjectionMatrix()
+
+        this.freeCamera.aspect = this.game.viewport.width / this.game.viewport.height
+        this.freeCamera.updateProjectionMatrix()
     }
 
     throttleResize()
@@ -708,25 +881,40 @@ export class View
 
         this.game.inputs.events.on('viewMapPointer', (action) =>
         {
-            if(this.mode === View.MODE_DEFAULT && action.active)
+            if(this.mode === View.MODE_DEFAULT || this.mode === View.MODE_EAGLE_EYE)
             {
-                if(this.game.inputs.pointer.mode === Pointer.MODE_MOUSE || this.game.inputs.pointer.touches.length >= 2)
+                if(action.active)
                 {
-                    const smallestSide = Math.max(320, Math.min(this.game.viewport.width, this.game.viewport.height))
-                    this.chase.lookYawOffset = clamp(
-                        this.chase.lookYawOffset - (this.game.inputs.pointer.delta.x / smallestSide) * 2.2,
-                        -1.35,
-                        1.35
-                    )
-                    this.chase.lookPitchOffset = clamp(
-                        this.chase.lookPitchOffset + (this.game.inputs.pointer.delta.y / smallestSide) * 0.65,
-                        -0.18,
-                        0.22
-                    )
-                }
+                    if(this.game.inputs.pointer.mode === Pointer.MODE_MOUSE || this.game.inputs.pointer.touches.length >= 2)
+                    {
+                        this.focusPoint.isTracking = false
 
-                this.zoom.baseRatio += this.game.inputs.pointer.pinch.distanceDelta * 0.005
-                this.zoom.baseRatio = clamp(this.zoom.baseRatio, 0, 1)
+                        const mapMovement = new THREE.Vector2(this.game.inputs.pointer.delta.x, this.game.inputs.pointer.delta.y)
+                        const theta = this.mode === View.MODE_EAGLE_EYE ? 0 : -this.spherical.theta
+                        mapMovement.rotateAround(new THREE.Vector2(), theta)
+
+                        const smallestSide = Math.min(this.game.viewport.width, this.game.viewport.height)
+                        mapMovement.multiplyScalar(10 / smallestSide)
+
+                        this.focusPoint.position.x -= mapMovement.x * 2
+                        this.focusPoint.position.z -= mapMovement.y * 2
+                    }
+
+                    // Pinch zoom
+                    if(this.mode === View.MODE_EAGLE_EYE && this.eagleEye)
+                    {
+                        this.eagleEye.height = clamp(
+                            this.eagleEye.height - this.game.inputs.pointer.pinch.distanceDelta * 0.08,
+                            this.eagleEye.minHeight,
+                            this.eagleEye.maxHeight
+                        )
+                    }
+                    else
+                    {
+                        this.zoom.baseRatio += this.game.inputs.pointer.pinch.distanceDelta * 0.005
+                        this.zoom.baseRatio = clamp(this.zoom.baseRatio, 0, 1)
+                    }
+                }
             }
         })
     }
@@ -739,6 +927,7 @@ export class View
 
         const vehPos = pv ? pv.position : this.focusPoint.trackedPosition
         const vehForward = pv ? pv.forward : this._v2.set(1, 0, 0)
+        const vehSideward = pv ? pv.sideward : this._v3.set(0, 0, 1)
         const vehUpward = pv ? pv.upward : this._worldUp
         const speed = pv ? pv.speed : 0
         const forwardSpeed = pv ? pv.forwardSpeed : 0
@@ -747,45 +936,50 @@ export class View
         {
             fp.smoothedY = vehPos.y
             fp.smoothedPos.copy(vehPos)
-            fp.smoothedForward.set(vehForward.x, 0, vehForward.z)
-            if(fp.smoothedForward.lengthSq() < 0.001)
-                fp.smoothedForward.set(1, 0, 0)
-            fp.smoothedForward.normalize()
+            fp.smoothedForward.copy(vehForward)
             fp.initialized = true
         }
 
+        // Smooth vertical suspension bounce so jumps and landings stay cushioned
         const inAir = pv ? pv.wheels.inContactCount === 0 : false
         const yDamp = inAir ? 9 : 16
         fp.smoothedY = lerp(fp.smoothedY, vehPos.y, clamp(dt * yDamp, 0, 1))
 
+        // Extract stabilized horizontal forward direction (avoids erratic roll flip during collisions)
         this._v0.set(vehForward.x, 0, vehForward.z)
         if(this._v0.lengthSq() < 0.001)
             this._v0.copy(fp.smoothedForward).setY(0)
         this._v0.normalize()
 
-        const rawPitch = clamp(Math.asin(clamp(vehForward.y, -0.95, 0.95)), -0.32, 0.32)
+        // Clamp pitch from terrain slope / jumps
+        const rawPitch = clamp(Math.asin(clamp(vehForward.y, -0.95, 0.95)), -0.35, 0.35)
         const isReversing = Boolean(pv && forwardSpeed < -1.2 && (player?.accelerating ?? 0) < -0.1)
         fp.reverseBlend = lerp(fp.reverseBlend, isReversing ? 1 : 0, clamp(dt * 6, 0, 1))
 
+        // Subtle steering yaw anticipation and gentle cornering roll
         const steering = player ? player.steering : 0
         const steerScale = clamp(speed / 12, 0.15, 1)
-        const targetSteerYaw = steering * 0.13 * steerScale
-        const targetSteerRoll = -steering * 0.03 * clamp(speed / 16, 0, 1)
+        const targetSteerYaw = steering * 0.14 * steerScale
+        const targetSteerRoll = -steering * 0.032 * clamp(speed / 16, 0, 1)
 
+        // Subtle longitudinal pitch for acceleration / braking
         const accel = player ? player.accelerating : 0
         const brake = player ? player.braking : 0
-        const targetPitchKick = brake * -0.022 + accel * 0.012
+        const targetPitchKick = brake * -0.025 + accel * 0.014
 
         fp.steerYaw = lerp(fp.steerYaw, targetSteerYaw, clamp(dt * 9, 0, 1))
         fp.steerRoll = lerp(fp.steerRoll, targetSteerRoll, clamp(dt * 9, 0, 1))
         fp.pitchOffset = lerp(fp.pitchOffset, rawPitch + targetPitchKick, clamp(dt * 10, 0, 1))
 
-        fp.smoothedForward.lerp(this._v0, clamp(dt * 20, 0, 1)).normalize()
+        // Smooth forward direction slightly for collision shock stability
+        fp.smoothedForward.lerp(this._v0, clamp(dt * 18, 0, 1)).normalize()
 
-        // Positioned squarely above the windshield brow/hood so zero body mesh intrudes
-        const localForward = lerp(1.16, 0.78, fp.reverseBlend)
-        const localHeight = lerp(1.14, 1.32, fp.reverseBlend)
+        // World-space anchor right above the front windshield brow / hood (+1.18 forward, +1.12 up -> outside common roof y=0.98)
+        // Gently raises/pulls back in reverse to improve surrounding visibility without jarring orientation flip
+        const localForward = lerp(1.18, 0.72, fp.reverseBlend)
+        const localHeight = lerp(1.12, 1.32, fp.reverseBlend)
 
+        // Blend stabilized chassis up-vector slightly so mild hill tilt reads naturally while rollovers stay horizon-safe
         const tiltStability = clamp((vehUpward.y - 0.35) / 0.65, 0, 1)
         this._v1.copy(this._worldUp).lerp(vehUpward, 0.28 * tiltStability).normalize()
 
@@ -794,18 +988,23 @@ export class View
             .addScaledVector(fp.smoothedForward, localForward)
             .addScaledVector(this._v1, localHeight)
 
+        // Prevent terrain/ground clipping
         const groundY = this.getGroundHeightAt(this._targetPos.x, this._targetPos.z)
-        this._targetPos.y = Math.max(this._targetPos.y, groundY + 0.72)
+        this._targetPos.y = Math.max(this._targetPos.y, groundY + 0.68)
 
+        // Compute look direction with yaw anticipation & damped pitch
         this._q0.setFromAxisAngle(this._worldUp, fp.steerYaw)
         this._v2.copy(fp.smoothedForward).applyQuaternion(this._q0)
+        // Rotate slight vertical pitch along side axis
         this._v3.crossVectors(this._worldUp, this._v2).normalize()
-        const finalPitch = clamp(fp.pitchOffset - lerp(0.05, 0.1, fp.reverseBlend), -0.45, 0.36)
+        const finalPitch = clamp(fp.pitchOffset - lerp(0.055, 0.11, fp.reverseBlend), -0.45, 0.38)
         this._q1.setFromAxisAngle(this._v3, finalPitch)
         this._v2.applyQuaternion(this._q1)
 
+        // Look-at target 18m down the road
         this._v4.copy(this._targetPos).addScaledVector(this._v2, 18)
 
+        // Build target quaternion using Matrix4 lookAt + gentle banking roll
         this._m0.lookAt(this._targetPos, this._v4, this._v1)
         this._targetQuat.setFromRotationMatrix(this._m0)
 
@@ -815,49 +1014,97 @@ export class View
             this._targetQuat.multiply(this._q0)
         }
 
+        // Dynamic FOV for speed & reverse readability
         const boostFactor = player?.boosting ? 1 : 0
         const speedNorm = clamp(speed / 28, 0, 1)
         this._targetFov = fp.fovBase + speedNorm * 5 + boostFactor * 4.5 + fp.reverseBlend * 4
     }
 
+    computeEagleEyePose(dt)
+    {
+        const pv = this.game.physicalVehicle
+        const ee = this.eagleEye
+
+        ee.smoothedHeight = lerp(ee.smoothedHeight, ee.height, clamp(dt * 10, 0, 1))
+
+        // Gentle forward velocity lead so roads and obstacles ahead remain in clear view
+        if(pv)
+        {
+            const lead = clamp(pv.forwardSpeed * 0.25, -3.5, 6.5)
+            this._v0.set(pv.forward.x * lead, 0, pv.forward.z * lead)
+        }
+        else
+        {
+            this._v0.set(0, 0, 0)
+        }
+        ee.lookAhead.lerp(this._v0, clamp(dt * 8, 0, 1))
+
+        this._eagleLookTarget
+            .copy(this.focusPoint.smoothedPosition)
+            .add(ee.lookAhead)
+
+        // Elevated top-down with slight perspective offset for depth and vehicle direction readability
+        const zTiltOffset = ee.smoothedHeight * 0.32
+        this._targetPos.set(
+            this._eagleLookTarget.x,
+            this._eagleLookTarget.y + ee.smoothedHeight,
+            this._eagleLookTarget.z + zTiltOffset
+        )
+
+        const groundY = this.getGroundHeightAt(this._targetPos.x, this._targetPos.z)
+        this._targetPos.y = Math.max(this._targetPos.y, groundY + 18)
+
+        this._m0.lookAt(this._targetPos, this._eagleLookTarget, this._worldUp)
+        this._targetQuat.setFromRotationMatrix(this._m0)
+        this._targetFov = ee.fov
+    }
+
     update()
     {
         const dt = Math.min(this.game.ticker.delta || 0.016, 0.1)
-        const pv = this.game.physicalVehicle
-        const player = this.game.player
 
-        // Right-stick look around in Chase camera
+        // Gamepad Joystick right-stick map panning in Chase / Eagle Eye
         if(
-            this.mode === View.MODE_DEFAULT &&
+            (this.mode === View.MODE_DEFAULT || this.mode === View.MODE_EAGLE_EYE) &&
             this.game.inputs.gamepad.joysticks.right.active &&
             !this.cinematic.active
         )
         {
-            this.chase.lookYawOffset = clamp(
-                this.chase.lookYawOffset - this.game.inputs.gamepad.joysticks.right.x * dt * 2.2,
-                -1.35,
-                1.35
-            )
-            this.chase.lookPitchOffset = clamp(
-                this.chase.lookPitchOffset + this.game.inputs.gamepad.joysticks.right.y * dt * 0.8,
-                -0.18,
-                0.22
-            )
+            this.focusPoint.isTracking = false
+
+            const theta = this.mode === View.MODE_EAGLE_EYE ? 0 : -this.spherical.theta
+            const mapMovement = new THREE.Vector2(this.game.inputs.gamepad.joysticks.right.x, this.game.inputs.gamepad.joysticks.right.y)
+            mapMovement.rotateAround(new THREE.Vector2(), theta)
+            mapMovement.multiplyScalar(20 * dt)
+
+            this.focusPoint.position.x += mapMovement.x
+            this.focusPoint.position.z += mapMovement.y
         }
 
-        // Gently recenter temporary look-around when driving forward/backward
-        const isActivelyDriving = Boolean(player && (Math.abs(player.accelerating) > 0.1 || (pv && pv.speed > 2.2)))
-        const recenterRate = isActivelyDriving ? 2.4 : 0.45
-        this.chase.lookYawOffset = lerp(this.chase.lookYawOffset, 0, clamp(dt * recenterRate, 0, 1))
-        this.chase.lookPitchOffset = lerp(this.chase.lookPitchOffset, 0, clamp(dt * recenterRate, 0, 1))
+        // Focus point tracking + vertical elevation follow
+        const pv = this.game.physicalVehicle
+        if(this.focusPoint.isTracking)
+        {
+            this.focusPoint.position.x = this.focusPoint.trackedPosition.x
+            this.focusPoint.position.z = this.focusPoint.trackedPosition.z
+            const targetY = pv ? clamp(pv.position.y * 0.65, -0.5, 16) : 0
+            this.focusPoint.position.y = lerp(this.focusPoint.position.y, targetY, clamp(dt * 12, 0, 1))
+        }
 
-        // Track vehicle focus point directly
-        this.focusPoint.position.x = this.focusPoint.trackedPosition.x
-        this.focusPoint.position.z = this.focusPoint.trackedPosition.z
-        const targetY = pv ? clamp(pv.position.y * 0.72, -0.5, 16) : 0
-        this.focusPoint.position.y = lerp(this.focusPoint.position.y, targetY, clamp(dt * 12, 0, 1))
+        if(this.focusPoint.magnet.active && !this.focusPoint.isTracking)
+        {
+            const magnetDeltaX = this.focusPoint.trackedPosition.x - this.focusPoint.position.x
+            const magnetDeltaZ = this.focusPoint.trackedPosition.z - this.focusPoint.position.z
+            const distanceToMagnet = Math.hypot(magnetDeltaX, magnetDeltaZ)
+            const magnetStrength = distanceToMagnet * this.focusPoint.magnet.multiplier
+            this.focusPoint.position.x += magnetStrength * magnetDeltaX * dt
+            this.focusPoint.position.z += magnetStrength * magnetDeltaZ * dt
+        }
 
-        const easing = remap(this.focusPoint.easing, 0, 1, 1, clamp(dt * 16, 0, 1))
+        // Responsive focus smoothing (faster follow while actively driving to eliminate lag)
+        const followRate = this.focusPoint.isTracking ? 15 : 10
+        const easing = remap(this.focusPoint.easing, 0, 1, 1, clamp(dt * followRate, 0, 1))
+
         this._v0.copy(this.focusPoint.smoothedPosition).lerp(this.focusPoint.position, easing)
         const dx = this._v0.x - this.focusPoint.smoothedPosition.x
         const dz = this._v0.z - this.focusPoint.smoothedPosition.z
@@ -867,39 +1114,13 @@ export class View
         if(this.focusPoint.helper.visible)
             this.focusPoint.helper.position.copy(this.focusPoint.smoothedPosition)
 
-        // Dynamic follow behind vehicle heading (Chase camera)
-        if(pv)
-        {
-            this._v1.set(pv.forward.x, 0, pv.forward.z)
-            if(this._v1.lengthSq() > 0.001)
-            {
-                this._v1.normalize()
-                const behindYaw = Math.atan2(-this._v1.x, -this._v1.z)
-                if(!this.chase.initialized)
-                {
-                    this.chase.yaw = behindYaw
-                    this.chase.initialized = true
-                }
-                else
-                {
-                    // Faster follow when turning normally, looser cinematic lag while drifting
-                    const yawFollowRate = pv.isDrifting ? 4.2 : 7.2
-                    const angleDiff = smallestAngle(this.chase.yaw, behindYaw)
-                    this.chase.yaw += angleDiff * clamp(dt * yawFollowRate, 0, 1)
-                }
-            }
-        }
-
-        this.spherical.theta = this.chase.yaw + this.chase.lookYawOffset
-        const basePhi = Math.PI * (this.game.quality.level === 0 ? 0.35 : 0.32)
-        const activePhi = clamp(basePhi + this.chase.lookPitchOffset, 0.35, Math.PI * 0.44)
-
+        // Always update defaultCamera so optimalArea / Floor / Shadows remain consistent in every mode
         if(this.mode === View.MODE_DEFAULT)
         {
             const zoomSpeedRatio = smoothstep(focusPointSpeed, this.zoom.speedEdge.min, this.zoom.speedEdge.max)
             this.zoom.ratio = this.zoom.baseRatio
 
-            if(this.game.quality.level === 0)
+            if(this.focusPoint.isTracking && this.game.quality.level === 0)
                 this.zoom.ratio += this.zoom.speedAmplitude * zoomSpeedRatio
 
             this.zoom.smoothedRatio = lerp(this.zoom.smoothedRatio, this.zoom.ratio, clamp(dt * 10, 0, 1))
@@ -907,22 +1128,23 @@ export class View
 
         const radiusMax = this.spherical.radius.edges.max + this.ratioOverflow * this.spherical.radius.nonIdealRatioOffset
         this.spherical.radius.current = lerp(this.spherical.radius.edges.min, radiusMax, 1 - this.zoom.smoothedRatio)
-        this.spherical.offset.setFromSphericalCoords(this.spherical.radius.current, activePhi, this.spherical.theta)
+        this.spherical.offset.setFromSphericalCoords(this.spherical.radius.current, this.spherical.phi, this.spherical.theta)
 
+        // Subtle forward velocity look-ahead in Chase mode (keeps vehicle centered with clear road visibility ahead)
         this._chaseLookTarget.copy(this.focusPoint.smoothedPosition)
-        this._chaseLookTarget.y += 0.55
-        if(pv)
+        if(this.mode === View.MODE_DEFAULT && this.focusPoint.isTracking && pv)
         {
-            const leadFactor = clamp(pv.forwardSpeed * 0.09, -1.2, 2.4)
+            const leadFactor = clamp(pv.forwardSpeed * 0.085, -1.6, 2.2)
             this._chaseLookTarget.x += pv.forward.x * leadFactor
             this._chaseLookTarget.z += pv.forward.z * leadFactor
         }
 
         this.position.copy(this._chaseLookTarget).add(this.spherical.offset)
 
+        // Collision / terrain safety for Chase camera
         if(this.mode === View.MODE_DEFAULT && !this.cinematic.active)
         {
-            this.resolveTerrainAndStaticCollision(this._chaseLookTarget, this.position, 1.85)
+            this.resolveTerrainAndStaticCollision(this._chaseLookTarget, this.position, 2.0)
         }
 
         this.delta.copy(this.position).sub(this.defaultCamera.position)
@@ -930,12 +1152,14 @@ export class View
         this.defaultCamera.rotation.set(0, 0, 0)
         this.defaultCamera.lookAt(this._chaseLookTarget)
 
+        // Roll kick response
         this.roll.velocity = -this.roll.value * this.roll.pullStrength * this.game.ticker.deltaScaled
         this.roll.speed += this.roll.velocity
         this.roll.value += this.roll.speed * this.game.ticker.deltaScaled
         this.roll.speed *= 1 - this.roll.damping * this.game.ticker.deltaScaled
         this.defaultCamera.rotation.z += this.roll.value
 
+        // Cinematic override
         if(this.cinematic.progress > 0)
         {
             this.cinematic.dummy.position.copy(this.cinematic.position)
@@ -944,13 +1168,13 @@ export class View
             this.defaultCamera.quaternion.slerp(this.cinematic.dummy.quaternion, this.cinematic.progress)
         }
 
+        // Determine target pose for the active camera mode
         let targetFogScale = 1
         if(this.cinematic.active || this.mode === View.MODE_DEFAULT)
         {
             this._targetPos.copy(this.defaultCamera.position)
             this._targetQuat.copy(this.defaultCamera.quaternion)
-            const boostAdd = player?.boosting ? 3.5 : 0
-            this._targetFov = this.chase.fovBase + boostAdd
+            this._targetFov = 25
             targetFogScale = 1
         }
         else if(this.mode === View.MODE_FIRST_PERSON)
@@ -958,9 +1182,26 @@ export class View
             this.computeFirstPersonPose(dt)
             targetFogScale = 1.4
         }
+        else if(this.mode === View.MODE_EAGLE_EYE)
+        {
+            this.computeEagleEyePose(dt)
+            targetFogScale = clamp(this.eagleEye.smoothedHeight / 24, 1.35, 2.3)
+        }
+        else if(this.mode === View.MODE_FREE)
+        {
+            this.freeMode.update(dt)
+            const groundY = this.getGroundHeightAt(this.freeCamera.position.x, this.freeCamera.position.z)
+            if(this.freeCamera.position.y < groundY + 0.85)
+                this.freeCamera.position.y = groundY + 0.85
+            this._targetPos.copy(this.freeCamera.position)
+            this._targetQuat.copy(this.freeCamera.quaternion)
+            this._targetFov = 34
+            targetFogScale = 1.45
+        }
 
         this.fogScale = lerp(this.fogScale, targetFogScale, clamp(dt * 8, 0, 1))
 
+        // Apply active transition blend if switching camera modes
         if(this.transition && this.transition.weight > 0.001)
         {
             this.camera.position.lerpVectors(this._targetPos, this.transition.fromPosition, this.transition.weight)
@@ -983,9 +1224,12 @@ export class View
             }
         }
 
+        // Update matrices
         this.camera.updateMatrixWorld()
         this.defaultCamera.updateMatrixWorld()
+        this.freeCamera.updateMatrixWorld()
 
+        // Optimal area
         if(this.optimalArea.needsUpdate)
             this.optimalArea.update()
 
@@ -999,6 +1243,7 @@ export class View
             point.offseted.y = point.base.y + this.focusPoint.position.z
         }
 
+        // Speed lines
         this.speedLines.clipSpaceTarget.value.copy(this.speedLines.worldTarget)
         this.speedLines.clipSpaceTarget.value.project(this.camera)
         this.speedLines.smoothedStrength.value = lerp(this.speedLines.smoothedStrength.value, this.speedLines.strength, dt * 2)

@@ -71,10 +71,9 @@ export class Audio
             this.groups.set(groupName, group)
         }
 
-        const resolvedPath = /^(https?:|data:|\/)/i.test(options.path) ? options.path : `/${options.path}`
         const item = {}
         item.howl = new Howl({
-            src: [ resolvedPath ],
+            src: [ options.path ],
             pool: 2,
             autoplay: (this.initiated && options.autoplay) ?? false,
             loop: options.loop ?? false,
