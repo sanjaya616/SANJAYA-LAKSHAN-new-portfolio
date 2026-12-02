@@ -1067,15 +1067,7 @@ export class ProjectsArea extends Area
 
                 gsap.to(this.url.inner.rotation, { x: Math.PI * 2 * rotationDirection, duration: 1, delay: 0, ease: 'back.out(2)', overwrite: true })
 
-                const safeUrl = sanitizeHref(
-                    this.navigation.current.liveUrl ||
-                    this.navigation.current.repoUrl ||
-                    this.navigation.current.docsUrl ||
-                    this.navigation.current.url
-                )
-                const urlLabel = safeUrl
-                    ? safeUrl.replace(/https?:\/\//, '')
-                    : 'View Project Details'
+                const urlLabel = 'View Project & Demo'
                 this.url.textCanvas.updateText(urlLabel)
 
                 const ratio = this.url.textCanvas.getMeasure().width / this.texts.density
@@ -1087,21 +1079,7 @@ export class ProjectsArea extends Area
         // Open
         this.url.open = () =>
         {
-            const safeUrl = sanitizeHref(
-                this.navigation.current.liveUrl ||
-                this.navigation.current.repoUrl ||
-                this.navigation.current.docsUrl ||
-                this.navigation.current.url
-            )
-            if(safeUrl)
-            {
-                const anchor = document.createElement('a')
-                anchor.href = safeUrl
-                anchor.target = '_blank'
-                anchor.rel = 'noopener noreferrer'
-                anchor.click()
-            }
-            else if(this.game.portfolioUI)
+            if(this.game.portfolioUI && this.navigation.current)
             {
                 this.game.portfolioUI.openProjectDetail(this.navigation.current)
             }

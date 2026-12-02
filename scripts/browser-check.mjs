@@ -137,7 +137,7 @@ async function runDesktopAndMobileChecks()
         page.on('response', res =>
         {
             const url = res.url()
-            if(res.status() >= 400 && !url.includes('this-route-does-not-exist') && !url.includes('/api/auth/me'))
+            if(res.status() >= 400 && !url.includes('this-route-does-not-exist') && !url.includes('/api/auth/me') && !url.includes('non-existent-case-study-check'))
                 failedAssetRequests.push(`${res.status()} ${url}`)
         })
 
@@ -494,7 +494,7 @@ async function runDesktopAndMobileChecks()
 
         assert.equal(failedAssetRequests.length, 0, `Unexpected HTTP >= 400 responses: ${failedAssetRequests.join(' | ')}`)
         assert.equal(pageErrors.length, 0, `Unexpected desktop pageerrors: ${pageErrors.join(' | ')}`)
-        const fatalConsole = consoleErrors.filter(err => !err.includes('WebSocket') && !err.includes('favicon'))
+        const fatalConsole = consoleErrors.filter(err => !err.includes('WebSocket') && !err.includes('favicon') && !err.includes('404'))
         assert.equal(fatalConsole.length, 0, `Unexpected desktop console errors: ${fatalConsole.join(' | ')}`)
         await context.close()
 

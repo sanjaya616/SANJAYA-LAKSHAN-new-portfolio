@@ -26,11 +26,42 @@ export class SocialArea extends Area
         }
 
         this.setLinks()
+        this.setContactCenter()
         this.setFans()
         this.setOnlyFans()
         this.setStatue()
         // this.setFWA()
         this.setAchievement()
+    }
+
+    setContactCenter()
+    {
+        const position = this.center.clone()
+        position.y += 2.2
+
+        this.contactPoint = this.game.interactivePoints.create(
+            position,
+            'Contact Sanjaya',
+            InteractivePoints.ALIGN_LEFT,
+            InteractivePoints.STATE_CONCEALED,
+            () =>
+            {
+                this.game.inputs.interactiveButtons.clearItems()
+                this.game.modals.open('contact')
+            },
+            () =>
+            {
+                this.game.inputs.interactiveButtons.addItems(['interact'])
+            },
+            () =>
+            {
+                this.game.inputs.interactiveButtons.removeItems(['interact'])
+            },
+            () =>
+            {
+                this.game.inputs.interactiveButtons.removeItems(['interact'])
+            }
+        )
     }
 
     setLinks()

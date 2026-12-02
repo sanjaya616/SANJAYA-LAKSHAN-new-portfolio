@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { Game } from '../../Game.js'
+import { InteractivePoints } from '../../InteractivePoints.js'
 import { color, float, Fn, luminance, max, mix, positionGeometry, step, texture, uniform, uv, vec4 } from 'three/tsl'
 import gsap from 'gsap'
 import { clamp } from 'three/src/math/MathUtils.js'
@@ -23,6 +24,7 @@ export class CareerArea extends Area
         this.setSounds()
         this.setLines()
         this.setYears()
+        this.setInteractivePoint()
         this.setAchievement()
     }
 
@@ -255,6 +257,38 @@ export class CareerArea extends Area
         // mesh.position.z = -30
         // mesh.position.x = -10
         // this.game.scene.add(mesh)
+    }
+
+    setInteractivePoint()
+    {
+        const firstLine = this.lines.items[0]
+        const position = firstLine ? firstLine.origin.clone() : new THREE.Vector3(0, 0, 0)
+        position.y = 2.0
+        position.x -= 2.4
+
+        this.interactivePoint = this.game.interactivePoints.create(
+            position,
+            'Journey & Experience',
+            InteractivePoints.ALIGN_LEFT,
+            InteractivePoints.STATE_CONCEALED,
+            () =>
+            {
+                this.game.inputs.interactiveButtons.clearItems()
+                this.game.menu.open('journey')
+            },
+            () =>
+            {
+                this.game.inputs.interactiveButtons.addItems(['interact'])
+            },
+            () =>
+            {
+                this.game.inputs.interactiveButtons.removeItems(['interact'])
+            },
+            () =>
+            {
+                this.game.inputs.interactiveButtons.removeItems(['interact'])
+            }
+        )
     }
 
     setAchievement()

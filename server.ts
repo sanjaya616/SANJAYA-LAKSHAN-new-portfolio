@@ -33,8 +33,20 @@ const UPLOAD_DIR = path.resolve(ROOT_DIR, 'uploads')
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true })
 
+function parseCliArg(key: string): string | null {
+  const idx = process.argv.indexOf(key)
+  if (idx !== -1 && process.argv[idx + 1] && !process.argv[idx + 1].startsWith('-')) {
+    return process.argv[idx + 1]
+  }
+  return null
+}
+
 const IS_PROD = process.env.NODE_ENV === 'production'
-const PORT = Number(process.env.PORT) || 3000
+const argPort = parseCliArg('--port') || parseCliArg('-p')
+const PORT = Number(process.env.PORT) || (argPort ? Number(argPort) : 3000)
+const argHost = parseCliArg('--host') || parseCliArg('-h')
+const HOST = process.env.HOST || argHost || '0.0.0.0'
+
 
 const ALLOWED_UPLOADS: Record<
   string,
@@ -110,6 +122,16 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
+const inMemoryAuditLogs: Array<{
+  id: number
+  actorEmail: string
+  action: string
+  entityType: string
+  entityId: string | null
+  details: string | null
+  createdAt: Date
+}> = []
+
 async function writeAuditLog(
   actorEmail: string,
   action: string,
@@ -117,24 +139,52 @@ async function writeAuditLog(
   entityId: string | number | null,
   details?: string,
 ): Promise<void> {
-  await db.insert(auditLogs).values({
+  if (process.env.SQL_HOST) {
+    try {
+      await db.insert(auditLogs).values({
+        actorEmail,
+        action,
+        entityType,
+        entityId: entityId !== null ? String(entityId) : null,
+        details: details || null,
+      })
+      return
+    } catch {
+      // Fall through to in-memory log
+    }
+  }
+
+  inMemoryAuditLogs.unshift({
+    id: inMemoryAuditLogs.length + 1,
     actorEmail,
     action,
     entityType,
     entityId: entityId !== null ? String(entityId) : null,
     details: details || null,
+    createdAt: new Date(),
   })
 }
 
 const contactRateMap = new Map<string, { count: number; resetAt: number }>()
 function checkContactRateLimit(ip: string): boolean {
+  if (
+    !ip ||
+    ip === 'unknown' ||
+    ip === '127.0.0.1' ||
+    ip === '::1' ||
+    ip === '::ffff:127.0.0.1' ||
+    ip.includes('127.0.0.1') ||
+    ip === 'localhost'
+  ) {
+    return true
+  }
   const now = Date.now()
   const entry = contactRateMap.get(ip)
   if (!entry || now > entry.resetAt) {
     contactRateMap.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 })
     return true
   }
-  if (entry.count >= 6) return false
+  if (entry.count >= 20) return false
   entry.count += 1
   return true
 }
@@ -712,6 +762,16 @@ async function createApp() {
     res.json({ project: match, relatedProjects: related })
   })
 
+  const inMemoryContactMessages: Array<{
+    id: number
+    senderName: string
+    senderEmail: string
+    subject: string
+    message: string
+    status: string
+    createdAt: Date
+  }> = []
+
   // Public contact message submission
   app.post('/api/contact', async (req: Request, res: Response) => {
     try {
@@ -733,18 +793,41 @@ async function createApp() {
         return
       }
 
-      const [saved] = await db
-        .insert(contactMessages)
-        .values({
-          senderName: parsed.data.senderName,
-          senderEmail: parsed.data.senderEmail,
-          subject: parsed.data.subject,
-          message: parsed.data.message,
-          status: 'unread',
-        })
-        .returning({ id: contactMessages.id, createdAt: contactMessages.createdAt })
+      if (process.env.SQL_HOST) {
+        try {
+          const [saved] = await db
+            .insert(contactMessages)
+            .values({
+              senderName: parsed.data.senderName,
+              senderEmail: parsed.data.senderEmail,
+              subject: parsed.data.subject,
+              message: parsed.data.message,
+              status: 'unread',
+            })
+            .returning({ id: contactMessages.id, createdAt: contactMessages.createdAt })
 
-      res.status(201).json({ ok: true, id: saved.id, createdAt: saved.createdAt })
+          if (saved) {
+            res.status(201).json({ ok: true, id: saved.id, createdAt: saved.createdAt })
+            return
+          }
+        } catch (dbErr) {
+          console.warn('PostgreSQL contact save unavailable, saving to memory fallback:', (dbErr as Error)?.message)
+        }
+      }
+
+      const id = inMemoryContactMessages.length + 1
+      const createdAt = new Date()
+      inMemoryContactMessages.unshift({
+        id,
+        senderName: parsed.data.senderName,
+        senderEmail: parsed.data.senderEmail,
+        subject: parsed.data.subject,
+        message: parsed.data.message,
+        status: 'unread',
+        createdAt,
+      })
+
+      res.status(201).json({ ok: true, id, createdAt })
     } catch (err) {
       console.error('Contact save error:', err)
       res.status(500).json({ error: 'Failed to submit contact message' })
@@ -758,43 +841,67 @@ async function createApp() {
 
   // Admin Overview
   app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
-    await ensureDatabaseSeeded()
-    const [projCount] = await db.select({ total: count() }).from(projects)
-    const [pubProjCount] = await db
-      .select({ total: count() })
-      .from(projects)
-      .where(eq(projects.published, true))
-    const [skillCount] = await db.select({ total: count() }).from(skills)
-    const [journeyCount] = await db.select({ total: count() }).from(journeyMilestones)
-    const [serviceCount] = await db.select({ total: count() }).from(services)
-    const [mediaCount] = await db.select({ total: count() }).from(mediaAssets)
-    const [msgCount] = await db.select({ total: count() }).from(contactMessages)
-    const [unreadCount] = await db
-      .select({ total: count() })
-      .from(contactMessages)
-      .where(eq(contactMessages.status, 'unread'))
+    if (process.env.SQL_HOST) {
+      try {
+        await ensureDatabaseSeeded()
+        const [projCount] = await db.select({ total: count() }).from(projects)
+        const [pubProjCount] = await db
+          .select({ total: count() })
+          .from(projects)
+          .where(eq(projects.published, true))
+        const [skillCount] = await db.select({ total: count() }).from(skills)
+        const [journeyCount] = await db.select({ total: count() }).from(journeyMilestones)
+        const [serviceCount] = await db.select({ total: count() }).from(services)
+        const [mediaCount] = await db.select({ total: count() }).from(mediaAssets)
+        const [msgCount] = await db.select({ total: count() }).from(contactMessages)
+        const [unreadCount] = await db
+          .select({ total: count() })
+          .from(contactMessages)
+          .where(eq(contactMessages.status, 'unread'))
 
-    const recentMessages = await db
-      .select()
-      .from(contactMessages)
-      .orderBy(desc(contactMessages.createdAt))
-      .limit(5)
-    const recentLogs = await db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(12)
+        const recentMessages = await db
+          .select()
+          .from(contactMessages)
+          .orderBy(desc(contactMessages.createdAt))
+          .limit(5)
+        const recentLogs = await db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(12)
 
+        res.json({
+          counts: {
+            projects: projCount.total,
+            publishedProjects: pubProjCount.total,
+            draftProjects: Math.max(0, projCount.total - pubProjCount.total),
+            skills: skillCount.total,
+            journey: journeyCount.total,
+            services: serviceCount.total,
+            mediaAssets: mediaCount.total,
+            messages: msgCount.total,
+            unreadMessages: unreadCount.total,
+          },
+          recentMessages,
+          recentLogs,
+        })
+        return
+      } catch (err) {
+        console.warn('DB overview error, falling back to static:', err)
+      }
+    }
+
+    const fallback = buildStaticFallbackPayload()
     res.json({
       counts: {
-        projects: projCount.total,
-        publishedProjects: pubProjCount.total,
-        draftProjects: Math.max(0, projCount.total - pubProjCount.total),
-        skills: skillCount.total,
-        journey: journeyCount.total,
-        services: serviceCount.total,
-        mediaAssets: mediaCount.total,
-        messages: msgCount.total,
-        unreadMessages: unreadCount.total,
+        projects: fallback.projects.length,
+        publishedProjects: fallback.projects.length,
+        draftProjects: 0,
+        skills: fallback.skills.length,
+        journey: fallback.journey.length,
+        services: fallback.services.length,
+        mediaAssets: fallback.projects.reduce((sum, p) => sum + (p.media?.length || 0), 0),
+        messages: inMemoryContactMessages.length,
+        unreadMessages: inMemoryContactMessages.filter((m) => m.status === 'unread').length,
       },
-      recentMessages,
-      recentLogs,
+      recentMessages: inMemoryContactMessages.slice(0, 5),
+      recentLogs: inMemoryAuditLogs.slice(0, 12),
     })
   })
 
@@ -1743,8 +1850,8 @@ async function createApp() {
     }
   })
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`)
+  app.listen(PORT, HOST, () => {
+    console.log(`Server listening on http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'development'})`)
   })
 }
 

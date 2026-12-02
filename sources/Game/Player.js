@@ -257,6 +257,16 @@ export class Player
             }
         })
 
+        const hudRespawnBtn = document.querySelector('.js-hud-respawn-btn')
+        if(hudRespawnBtn)
+        {
+            hudRespawnBtn.addEventListener('click', () =>
+            {
+                if(this.state === Player.STATE_DEFAULT)
+                    this.respawn()
+            })
+        }
+
         // Honk
         this.game.inputs.events.on('honk', (action) =>
         {

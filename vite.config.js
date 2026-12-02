@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite'
 import wasm from 'vite-plugin-wasm'
-import restart from 'vite-plugin-restart'
 
 export default defineConfig({
     root: 'sources',
@@ -17,7 +16,7 @@ export default defineConfig({
         allowedHosts: true
     },
     plugins: [
-        wasm(),
-        restart({ restart: [ '../static/**' ] })
+        wasm()
     ]
 })
+

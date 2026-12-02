@@ -100,13 +100,55 @@ export class LandingArea extends Area
             shape.lineTo(-0.14, -0.02)
             shape.closePath()
         }
+        else if(letter === 'L')
+        {
+            shape.moveTo(-0.40, -0.68)
+            shape.lineTo(0.40, -0.68)
+            shape.lineTo(0.40, -0.34)
+            shape.lineTo(-0.12, -0.34)
+            shape.lineTo(-0.12, 0.68)
+            shape.lineTo(-0.40, 0.68)
+            shape.closePath()
+        }
+        else if(letter === 'K')
+        {
+            shape.moveTo(-0.42, -0.68)
+            shape.lineTo(-0.14, -0.68)
+            shape.lineTo(-0.14, -0.06)
+            shape.lineTo(0.18, -0.68)
+            shape.lineTo(0.46, -0.68)
+            shape.lineTo(0.06, 0.02)
+            shape.lineTo(0.44, 0.68)
+            shape.lineTo(0.16, 0.68)
+            shape.lineTo(-0.14, 0.14)
+            shape.lineTo(-0.14, 0.68)
+            shape.lineTo(-0.42, 0.68)
+            shape.closePath()
+        }
+        else if(letter === 'H')
+        {
+            shape.moveTo(-0.42, -0.68)
+            shape.lineTo(-0.14, -0.68)
+            shape.lineTo(-0.14, -0.14)
+            shape.lineTo(0.14, -0.14)
+            shape.lineTo(0.14, -0.68)
+            shape.lineTo(0.42, -0.68)
+            shape.lineTo(0.42, 0.68)
+            shape.lineTo(0.14, 0.68)
+            shape.lineTo(0.14, 0.14)
+            shape.lineTo(-0.14, 0.14)
+            shape.lineTo(-0.14, 0.68)
+            shape.lineTo(-0.42, 0.68)
+            shape.closePath()
+        }
 
         const geometry = new THREE.ExtrudeGeometry(shape, {
-            depth: 0.42,
+            depth: 0.38,
             bevelEnabled: true,
             bevelThickness: 0.05,
             bevelSize: 0.04,
-            bevelSegments: 2
+            bevelSegments: 3,
+            curveSegments: 12
         })
         geometry.center()
         return geometry
@@ -134,59 +176,67 @@ export class LandingArea extends Area
         const dir = new THREE.Vector3().subVectors(endPos, startPos)
         const yaw = Math.atan2(-dir.z, dir.x)
         const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+        const normal = new THREE.Vector3(-dir.z, 0, dir.x).normalize()
 
         const paletteHex = ['#ff8039', '#f7f2eb', '#7f5af0', '#f7f2eb', '#ff8039', '#58d5c9', '#f7f2eb']
         const materials = {}
-        const word = 'SANJAYA'
+        const rows = [
+            { word: 'SANJAYA', offset: 0.65 },
+            { word: 'LAKSHAN', offset: -0.65 }
+        ]
 
-        for(let i = 0; i < word.length; i++)
+        for(const { word, offset } of rows)
         {
-            const char = word[i]
-            const t = word.length > 1 ? i / (word.length - 1) : 0.5
-            const pos = new THREE.Vector3().lerpVectors(startPos, endPos, t)
-            pos.y = Math.max(pos.y, 0.76)
-
-            const colorHex = paletteHex[i % paletteHex.length]
-            if(!materials[colorHex])
+            for(let i = 0; i < word.length; i++)
             {
-                materials[colorHex] = new MeshDefaultMaterial({
-                    colorNode: color(colorHex)
-                })
-            }
+                const char = word[i]
+                const t = word.length > 1 ? i / (word.length - 1) : 0.5
+                const pos = new THREE.Vector3().lerpVectors(startPos, endPos, t)
+                pos.addScaledVector(normal, offset)
+                pos.y = Math.max(pos.y, 0.76)
 
-            const geometry = this.createLetterGeometry(char)
-            const mesh = new THREE.Mesh(geometry, materials[colorHex])
-            mesh.name = `sanjayaLetter_${char}_${i}`
-
-            const object = this.game.objects.add(
+                const colorHex = paletteHex[(i + (offset < 0 ? 2 : 0)) % paletteHex.length]
+                if(!materials[colorHex])
                 {
-                    model: mesh,
-                    updateMaterials: false,
-                    castShadow: true,
-                    receiveShadow: true,
-                    parent: this.game.scene
-                },
-                {
-                    type: 'dynamic',
-                    position: pos,
-                    rotation: rotation,
-                    mass: 0.2,
-                    friction: 0.65,
-                    restitution: 0.15,
-                    sleeping: true,
-                    colliders: [
-                        { shape: 'cuboid', parameters: [ 0.48, 0.72, 0.26 ], category: 'object' }
-                    ]
+                    materials[colorHex] = new MeshDefaultMaterial({
+                        colorNode: color(colorHex)
+                    })
                 }
-            )
 
-            if(object.physical?.colliders[0])
-            {
-                object.physical.colliders[0].setActiveEvents(this.game.RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-                object.physical.colliders[0].setContactForceEventThreshold(5)
-                object.physical.onCollision = (force, position) =>
+                const geometry = this.createLetterGeometry(char)
+                const mesh = new THREE.Mesh(geometry, materials[colorHex])
+                mesh.name = offset > 0 ? `sanjayaLetter_${char}_${i}` : `sanjayaLetter_lakshan_${char}_${i}`
+
+                const object = this.game.objects.add(
+                    {
+                        model: mesh,
+                        updateMaterials: false,
+                        castShadow: true,
+                        receiveShadow: true,
+                        parent: this.game.scene
+                    },
+                    {
+                        type: 'dynamic',
+                        position: pos,
+                        rotation: rotation,
+                        mass: 0.22,
+                        friction: 0.65,
+                        restitution: 0.15,
+                        sleeping: true,
+                        colliders: [
+                            { shape: 'cuboid', parameters: [ 0.44, 0.68, 0.24 ], category: 'object' }
+                        ]
+                    }
+                )
+
+                if(object.physical?.colliders[0])
                 {
-                    this.game.audio.groups.get('hitBrick').playRandomNext(force, position)
+                    object.physical.colliders[0].setActiveEvents(this.game.RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+                    object.physical.colliders[0].setContactForceEventThreshold(5)
+                    object.physical.onCollision = (force, position) =>
+                    {
+                        this.game.audio.groups.get('hitBrick').playRandomNext(force, position)
+                    }
                 }
             }
         }
@@ -425,7 +475,7 @@ export class LandingArea extends Area
 
         const interactivePoint = this.game.interactivePoints.create(
             triggerPosition,
-            'Workspace',
+            'About Sanjaya',
             InteractivePoints.ALIGN_RIGHT,
             InteractivePoints.STATE_CONCEALED,
             () =>
