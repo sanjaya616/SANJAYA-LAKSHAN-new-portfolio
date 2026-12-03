@@ -135,6 +135,7 @@ export class View
     setMode(mode, { immediate = false } = {})
     {
         const nextMeta = View.MODES.find(item => item.id === mode)
+            || (this.game.debug?.active && mode === View.MODE_FREE ? { id: View.MODE_FREE, key: 'free', label: 'FREE ORBIT' } : null)
         if(!nextMeta)
             return
 

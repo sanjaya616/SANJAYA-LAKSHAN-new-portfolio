@@ -103,11 +103,17 @@ for(const file of [ 'server.ts', 'src/db/schema.ts', 'src/db/seed.ts', 'src/midd
     assert.equal(fs.existsSync(path.join(rootDir, file)), true, `Missing required module: ${file}`)
 }
 
-// 9. Verify strictly 2 camera modes (no Eagle Eye or Free Orbit UI buttons)
+// 9. Verify audit & implementation plan documents exist
+for(const doc of [ 'docs/PORTFOLIO_AUDIT.md', 'docs/PORTFOLIO_IMPLEMENTATION_PLAN.md' ])
+{
+    assert.equal(fs.existsSync(path.join(rootDir, doc)), true, `Missing audit documentation: ${doc}`)
+}
+
+// 10. Verify strictly 2 camera modes (no Eagle Eye or Free Orbit UI buttons)
 const htmlText = fs.readFileSync(path.join(rootDir, 'sources/index.html'), 'utf8')
 assert.equal(htmlText.includes('data-camera-mode="chase"'), true)
 assert.equal(htmlText.includes('data-camera-mode="firstPerson"'), true)
 assert.equal(htmlText.includes('data-camera-mode="eagleEye"'), false, 'Eagle Eye button must be removed')
 assert.equal(htmlText.includes('data-camera-mode="free"'), false, 'Free Orbit button must be removed')
 
-console.log('Data, asset, full-stack, and 2-camera verification suite passed (11 projects, 5 skill categories, 5 milestones, 6 services, 10 offline Q&As).')
+console.log('Data, asset, documentation, full-stack, and 2-camera verification suite passed (11 projects, 5 skill categories, 5 milestones, 6 services, 10 offline Q&As).')
