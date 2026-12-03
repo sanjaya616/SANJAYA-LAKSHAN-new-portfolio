@@ -154,6 +154,14 @@ export const mediaAssets = pgTable('media_assets', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
 
+export const mediaBlobs = pgTable('media_blobs', {
+  id: serial('id').primaryKey(),
+  filename: varchar('filename', { length: 255 }).notNull().unique(),
+  mimeType: varchar('mime_type', { length: 120 }).notNull(),
+  dataBase64: text('data_base64').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+})
+
 export const projectMedia = pgTable('project_media', {
   id: serial('id').primaryKey(),
   projectId: integer('project_id')

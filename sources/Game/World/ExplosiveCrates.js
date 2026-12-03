@@ -11,7 +11,7 @@ export class ExplosiveCrates
 
         // Base and references
         const [ base, references ] = InstancedGroup.getBaseAndReferencesFromInstances(this.game.resources.explosiveCratesModel.scene.children)
-        this.references = references
+        this.references = references.filter((ref) => !this.isNearLandingClearance(ref.position))
         
         // Setup base
         base.castShadow = true
@@ -69,6 +69,41 @@ export class ExplosiveCrates
                     crate.object.visual.object3D.needsUpdate = true
             }
         }, 10)
+    }
+
+    isNearLandingClearance(pos)
+    {
+        if(!pos)
+            return false
+
+        const px = pos.x
+        const pz = pos.z
+
+        // Distance to SANJAYA LAKSHAN monument segment
+        const ax = 47.20
+        const az = 34.80
+        const bx = 45.20
+        const bz = 43.00
+        const abx = bx - ax
+        const abz = bz - az
+        const abLenSq = abx * abx + abz * abz
+        const t = abLenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / abLenSq)) : 0
+        const cx = ax + abx * t
+        const cz = az + abz * t
+        if(Math.hypot(px - cx, pz - cz) < 4.8)
+            return true
+
+        // Clearances for About photo wall, Workspace station, and default landing spawn
+        if(Math.hypot(px - 38.8, pz - 31.2) < 5.0)
+            return true
+        if(Math.hypot(px - 33.5, pz - 33.8) < 4.0)
+            return true
+
+        const spawn = this.game.respawns?.getDefault?.()?.position
+        if(spawn && Math.hypot(px - spawn.x, pz - spawn.z) < 3.6)
+            return true
+
+        return false
     }
 
     setSounds()

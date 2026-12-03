@@ -753,7 +753,9 @@ export class PortfolioUI
         {
             this.readerToggleBtn.classList.toggle('is-active', this.isReaderMode)
             this.readerToggleBtn.setAttribute('aria-pressed', String(this.isReaderMode))
-            this.readerToggleBtn.textContent = this.isReaderMode ? 'Explore 3D World' : 'Classic Site'
+            this.readerToggleBtn.innerHTML = this.isReaderMode
+                ? '<span class="mode-full">Explore 3D World</span><span class="mode-short">3D World</span>'
+                : '<span class="mode-full">Classic Site</span><span class="mode-short">Classic</span>'
         }
 
         if(this.isReaderMode)
@@ -2501,12 +2503,14 @@ export class PortfolioUI
         if(!allTech.length)
             return ''
 
-        const rowHtml = allTech.map(t => `<span class="marquee-pill">${escapeHtml(t)}</span>`).join('')
+        const rowHtml = allTech
+            .map(t => `<span class="marquee-pill">${escapeHtml(t)}</span>`)
+            .join('<span class="marquee-sep" aria-hidden="true">&middot;</span>')
         return /* html */`
             <div class="reader-marquee-wrap" aria-label="Core technologies and tools">
                 <div class="reader-marquee-track">
-                    <div class="reader-marquee-group">${rowHtml}</div>
-                    <div class="reader-marquee-group" aria-hidden="true">${rowHtml}</div>
+                    <div class="reader-marquee-group">${rowHtml}<span class="marquee-sep" aria-hidden="true">&middot;</span></div>
+                    <div class="reader-marquee-group" aria-hidden="true">${rowHtml}<span class="marquee-sep" aria-hidden="true">&middot;</span></div>
                 </div>
             </div>
         `
@@ -3949,46 +3953,43 @@ export class PortfolioUI
         const featuredProjects = publishedProjects.filter(p => p.featured).slice(0, 4)
         const hasCreds = this.hasAchievementsOrCertifications()
 
-        const bannerNote = !this.isWebGLAvailable
-            ? '3D hardware acceleration is unavailable in this environment — viewing full classic portfolio website.'
-            : 'Classic Portfolio Website — synced live with the interactive 3D driving world.'
-
+        const heroLead = (profile.introduction && profile.introduction[0]) ? profile.introduction[0] : ''
         const established = services.filter(service => service.tier === 'established')
         const exploratory = services.filter(service => service.tier === 'exploratory')
 
         this.readerContainer.innerHTML = /* html */`
             <div class="reader-progress-bar" aria-hidden="true"><div class="reader-progress-fill js-reader-progress-fill"></div></div>
             <div class="portfolio-reader-inner reader-view-enter">
-                <div class="reader-banner">
-                    <div>
-                        <strong>${escapeHtml(profile.displayName)}</strong> &middot; ${escapeHtml(profile.title)}
-                        <div class="portfolio-section-note" style="margin-bottom: 0; margin-top: 2px;">${escapeHtml(bannerNote)}</div>
-                    </div>
-                    ${this.isWebGLAvailable && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-primary js-exit-reader">Enter 3D Driving World</button>` : ''}
-                </div>
 
                 <!-- 1. Hero -->
                 <section id="reader-home" class="reader-section reader-hero" aria-labelledby="reader-hero-heading">
-                    <div class="portfolio-profile-header">
-                        ${this.getAvatarMarkup()}
-                        <div class="portfolio-profile-meta">
-                            <div class="portfolio-fullname">${escapeHtml(profile.fullName)}</div>
+                    <div class="reader-hero-layout">
+                        <div class="reader-hero-copy">
+                            <div class="reader-hero-kicker">${escapeHtml(profile.educationLabel || profile.experienceRole || 'Software Engineering')}</div>
                             <h1 id="reader-hero-heading" class="portfolio-displayname">${escapeHtml(profile.displayName)}</h1>
                             <div class="portfolio-role">${escapeHtml(profile.title)}</div>
-                            <p class="portfolio-section-note" style="margin-top: 6px; margin-bottom: 0;">
-                                ${escapeHtml(profile.educationLabel)} &middot; ${escapeHtml(profile.experienceRole)} &middot; ${escapeHtml(profile.location)}
-                            </p>
-                            ${profile.availabilityStatus ? `<div class="portfolio-availability-badge" style="margin-top: 8px;" title="${escapeHtml(profile.availabilityNote || '')}">${escapeHtml(profile.availabilityStatus)}</div>` : ''}
+                            ${heroLead ? `<p class="reader-hero-lead">${escapeHtml(heroLead)}</p>` : ''}
+                            ${profile.availabilityStatus ? `<div class="portfolio-availability-badge" title="${escapeHtml(profile.availabilityNote || '')}">${escapeHtml(profile.availabilityStatus)}</div>` : ''}
+                            <div class="portfolio-actions">
+                                <button type="button" class="portfolio-chip-btn is-primary js-scroll-section" data-tab="projects">View Projects</button>
+                                <button type="button" class="portfolio-chip-btn js-scroll-section" data-tab="contact">Contact Me</button>
+                                ${resumeUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(resumeUrl)}" target="_blank" rel="noreferrer" download>Download CV</a>` : `<a class="portfolio-chip-btn js-footer-route" href="/resume" data-route="/resume">Resume / CV</a>`}
+                                ${fullCvUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(fullCvUrl)}" target="_blank" rel="noreferrer" download>Full CV</a>` : ''}
+                                ${githubUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(githubUrl)}" target="_blank" rel="noreferrer">GitHub</a>` : ''}
+                                ${linkedinUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(linkedinUrl)}" target="_blank" rel="noreferrer">LinkedIn</a>` : ''}
+                                ${this.isWebGLAvailable && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Enter 3D Driving Experience</button>` : ''}
+                            </div>
                         </div>
-                    </div>
-                    <div class="portfolio-actions" style="margin-bottom: 8px;">
-                        <button type="button" class="portfolio-chip-btn is-primary js-scroll-section" data-tab="projects">View Projects</button>
-                        <button type="button" class="portfolio-chip-btn js-scroll-section" data-tab="contact">Contact Me</button>
-                        ${resumeUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(resumeUrl)}" target="_blank" rel="noreferrer" download>Download CV / Resume</a>` : `<a class="portfolio-chip-btn js-footer-route" href="/resume" data-route="/resume">View Resume / CV</a>`}
-                        ${fullCvUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(fullCvUrl)}" target="_blank" rel="noreferrer" download>Full CV PDF</a>` : ''}
-                        ${githubUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(githubUrl)}" target="_blank" rel="noreferrer">GitHub</a>` : ''}
-                        ${linkedinUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(linkedinUrl)}" target="_blank" rel="noreferrer">LinkedIn</a>` : ''}
-                        ${this.isWebGLAvailable && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Enter 3D Driving Experience</button>` : ''}
+                        <aside class="reader-hero-aside" aria-label="Profile overview">
+                            <div class="reader-hero-identity">
+                                ${this.getAvatarMarkup()}
+                                <div class="reader-hero-meta-rows">
+                                    <div><span>Full Name</span><strong>${escapeHtml(profile.fullName)}</strong></div>
+                                    <div><span>Location</span><strong>${escapeHtml(profile.location)}</strong></div>
+                                    <div><span>Practice</span><strong>${escapeHtml(profile.experienceRole)}</strong></div>
+                                </div>
+                            </div>
+                        </aside>
                     </div>
                 </section>
 

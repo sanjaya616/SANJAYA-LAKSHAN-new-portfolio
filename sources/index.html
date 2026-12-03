@@ -81,7 +81,6 @@
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="journey">Journey</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="services">Services</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="contact">Contact</button>
-                <a href="/resume" class="classic-nav-link js-classic-route-btn js-classic-resume-nav" data-route="/resume" data-tab="resume">Resume</a>
                 <a href="/achievements" class="classic-nav-link js-classic-route-btn js-classic-achievements-nav" data-route="/achievements" data-tab="achievements" hidden>Achievements</a>
             </nav>
             <div class="classic-nav-utils">
@@ -96,7 +95,7 @@
                 </button>
                 <a href="/admin" class="classic-admin-link js-classic-admin-btn" hidden title="Admin CMS">Admin</a>
                 <button type="button" class="classic-mobile-nav-btn js-classic-mobile-toggle" aria-expanded="false" aria-label="Toggle navigation menu">Menu</button>
-                <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Classic Website view">Classic Site</button>
+                <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Classic Website view"><span class="mode-full">Classic Site</span><span class="mode-short">Classic</span></button>
             </div>
         </header>
 
@@ -1153,7 +1152,7 @@
                 </button>
 
                 <div class="js-map-container map-container">
-                    <img class="js-texture texture" loading="lazy">
+                    <img class="js-texture texture is-visible" src="/ui/map/map-day.webp" alt="Interactive 3D world map" loading="lazy">
                     <div class="js-player player"></div>
                     <div class="map-quick-jumps" role="group" aria-label="Quick teleport zones">
                         <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="landing">Landing</button>

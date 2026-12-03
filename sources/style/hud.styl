@@ -17,7 +17,7 @@
 
 .game-hud-top
     position fixed
-    top 64px
+    top 74px
     right 58px
     display flex
     align-items center
@@ -34,8 +34,9 @@
         opacity 0
         pointer-events none
 
-    @media only screen and (max-width 640px)
-        top 60px
+    @media only screen and (max-width 720px)
+        top 62px
+        left 120px
         right 52px
         gap 4px
 
@@ -57,9 +58,9 @@
     white-space nowrap
     transition border-color 0.15s, background-color 0.15s, color 0.15s
 
-    @media only screen and (max-width 640px)
-        padding 5px 8px
-        font-size 0.64rem
+    @media only screen and (max-width 720px)
+        padding 4px 7px
+        font-size 0.62rem
 
     &:hover
         border-color #EC6D2C
@@ -76,7 +77,7 @@
         padding 1px 4px
         border-radius 4px
         border 1px solid rgba(245, 233, 212, 0.28)
-        @media only screen and (max-width 640px)
+        @media only screen and (max-width 720px)
             display none
 
 .hud-badge-chip
@@ -95,9 +96,9 @@
     box-shadow 0 6px 18px rgba(0, 0, 0, 0.34)
     white-space nowrap
 
-    @media only screen and (max-width 640px)
-        padding 5px 8px
-        font-size 0.64rem
+    @media only screen and (max-width 720px)
+        padding 4px 7px
+        font-size 0.62rem
 
     .hud-badge-dot
         width 8px

@@ -151,7 +151,8 @@ export class Intro
         {
             const dummy = { scale: 1 }
             const reduced = Boolean(this.game.quality?.reducedMotion)
-            const speedMultiplier = reduced ? 8 : (this.game.debug.active ? 4 : 1)
+            const skipFast = Boolean(location.hash.match(/skip/i))
+            const speedMultiplier = reduced ? 8 : (skipFast || this.game.debug.active ? 4 : 1)
             gsap.to(
                 dummy,
                 {
@@ -324,13 +325,14 @@ export class Intro
     {
         const dummy = { scale: 0 }
         const reduced = Boolean(this.game.quality?.reducedMotion)
-        const speedMultiplier = reduced ? 8 : (this.game.debug.active ? 4 : 1)
+        const skipFast = Boolean(location.hash.match(/skip/i))
+        const speedMultiplier = reduced ? 8 : (skipFast || this.game.debug.active ? 4 : 1)
         gsap.to(
             dummy,
             {
                 scale: 1,
-                duration: (reduced ? 0.25 : 1.6) / speedMultiplier,
-                delay: (reduced ? 0 : 0.45) / speedMultiplier,
+                duration: (reduced ? 0.25 : 1.1) / speedMultiplier,
+                delay: (reduced || skipFast ? 0 : 0.15) / speedMultiplier,
                 ease: reduced ? 'power1.out' : 'elastic.out(0.55)',
                 overwrite: true,
                 onUpdate: () =>
@@ -345,7 +347,8 @@ export class Intro
     {
         this.game.world?.areas?.landing?.skipLettersIntro?.()
         const reduced = Boolean(this.game.quality?.reducedMotion)
-        const speedMultiplier = reduced ? 6 : (this.game.debug.active ? 4 : 1)
+        const skipFast = Boolean(location.hash.match(/skip/i))
+        const speedMultiplier = reduced ? 6 : (skipFast || this.game.debug.active ? 4 : 1)
         const dummy = { scale: 1 }
         gsap.to(
             dummy,

@@ -21,7 +21,21 @@ export class PoleLights
 
         // Base and references
         const [ base, references ] = InstancedGroup.getBaseAndReferencesFromInstances(this.game.resources.poleLightsModel.scene.children)
-        this.references = references
+        this.references = references.filter((ref) =>
+        {
+            const px = ref.position.x
+            const pz = ref.position.z
+            const ax = 47.20
+            const az = 34.80
+            const bx = 45.20
+            const bz = 43.00
+            const abx = bx - ax
+            const abz = bz - az
+            const abLenSq = abx * abx + abz * abz
+            const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / abLenSq))
+            const distMon = Math.hypot(px - (ax + abx * t), pz - (az + abz * t))
+            return distMon >= 3.6 && Math.hypot(px - 39.4, pz - 40.6) >= 2.0 && Math.hypot(px - 38.8, pz - 31.2) >= 3.5
+        })
         
         // Setup base
         for(const child of base.children)

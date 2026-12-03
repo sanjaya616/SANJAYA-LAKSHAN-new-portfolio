@@ -76,6 +76,8 @@ export class Game
 
     async init()
     {
+        gsap.ticker.lagSmoothing(0)
+
         // Setup
         this.domElement = document.querySelector('.game')
         this.canvasElement = this.domElement.querySelector('.js-canvas')

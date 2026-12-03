@@ -141,10 +141,10 @@ function normalizeProject(raw, index = 0)
 
     const rawChallengePairs = Array.isArray(mergedRaw.challengePairs) ? mergedRaw.challengePairs : []
     const challengePairs = rawChallengePairs
-        .filter((pair) => pair && (pair.challenge || pair.solution))
+        .filter((pair) => pair && (pair.challenge || pair.solution || pair.title || pair.detail))
         .map((pair) => ({
-            challenge: String(pair.challenge || '').trim(),
-            solution: String(pair.solution || '').trim()
+            challenge: String(pair.challenge ?? pair.title ?? '').trim(),
+            solution: String(pair.solution ?? pair.detail ?? '').trim()
         }))
 
     const rawProcessSteps = Array.isArray(mergedRaw.processSteps) ? mergedRaw.processSteps : []

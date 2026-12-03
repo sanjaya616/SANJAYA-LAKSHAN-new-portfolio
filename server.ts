@@ -3,7 +3,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import express from 'express'
 import type { Request, Response, NextFunction } from 'express'
-import { asc, desc, eq, and, count } from 'drizzle-orm'
+import { asc, desc, eq, and, count, inArray } from 'drizzle-orm'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { db } from './src/db/index.ts'
@@ -12,6 +12,7 @@ import {
   projects,
   projectMedia,
   mediaAssets,
+  mediaBlobs,
   skills,
   journeyMilestones,
   services,
@@ -133,6 +134,19 @@ function escapeCsvCell(value: unknown): string {
   return `"${formulaGuarded.replace(/"/g, '""')}"`
 }
 
+async function persistMediaBlob(filename: string, mimeType: string, buf: Buffer): Promise<void> {
+  if (!process.env.SQL_HOST) return
+  const safeName = path.basename(filename)
+  const dataBase64 = buf.toString('base64')
+  await db
+    .insert(mediaBlobs)
+    .values({ filename: safeName, mimeType, dataBase64 })
+    .onConflictDoUpdate({
+      target: mediaBlobs.filename,
+      set: { mimeType, dataBase64 },
+    })
+}
+
 async function processUploadedAsset(
   buffer: Buffer,
   spec: { ext: string; mime: string; isImage: boolean },
@@ -151,6 +165,7 @@ async function processUploadedAsset(
 
   if (!spec.isImage) {
     fs.writeFileSync(originalDest, buffer)
+    await persistMediaBlob(originalFilename, spec.mime, buffer)
     return {
       filename: originalFilename,
       url: `/uploads/${originalFilename}`,
@@ -175,23 +190,36 @@ async function processUploadedAsset(
   const largeName = `${baseId}-lg.webp`
   const billboardName = `${baseId}-billboard.webp`
 
-  await Promise.all([
+  const [thumbBuf, medBuf, largeBuf, billboardBuf] = await Promise.all([
     sharp(cleanedBuf)
       .resize({ width: 480, withoutEnlargement: true })
       .webp({ quality: 82 })
-      .toFile(path.resolve(UPLOAD_DIR, thumbName)),
+      .toBuffer(),
     sharp(cleanedBuf)
       .resize({ width: 960, withoutEnlargement: true })
       .webp({ quality: 84 })
-      .toFile(path.resolve(UPLOAD_DIR, medName)),
+      .toBuffer(),
     sharp(cleanedBuf)
       .resize({ width: 1600, withoutEnlargement: true })
       .webp({ quality: 86 })
-      .toFile(path.resolve(UPLOAD_DIR, largeName)),
+      .toBuffer(),
     sharp(cleanedBuf)
       .resize({ width: 1280, height: 720, fit: 'cover', position: 'centre' })
       .webp({ quality: 85 })
-      .toFile(path.resolve(UPLOAD_DIR, billboardName)),
+      .toBuffer(),
+  ])
+
+  fs.writeFileSync(path.resolve(UPLOAD_DIR, thumbName), thumbBuf)
+  fs.writeFileSync(path.resolve(UPLOAD_DIR, medName), medBuf)
+  fs.writeFileSync(path.resolve(UPLOAD_DIR, largeName), largeBuf)
+  fs.writeFileSync(path.resolve(UPLOAD_DIR, billboardName), billboardBuf)
+
+  await Promise.all([
+    persistMediaBlob(originalFilename, spec.mime, cleanedBuf),
+    persistMediaBlob(thumbName, 'image/webp', thumbBuf),
+    persistMediaBlob(medName, 'image/webp', medBuf),
+    persistMediaBlob(largeName, 'image/webp', largeBuf),
+    persistMediaBlob(billboardName, 'image/webp', billboardBuf),
   ])
 
   const variants = {
@@ -210,7 +238,7 @@ async function processUploadedAsset(
   }
 }
 
-function removeAssetFilesFromDisk(filename: string, variants?: Record<string, string> | null) {
+async function removeAssetFilesAndBlobs(filename: string, variants?: Record<string, string> | null) {
   const candidates = new Set<string>([path.basename(filename)])
   if (variants && typeof variants === 'object') {
     for (const val of Object.values(variants)) {
@@ -219,7 +247,8 @@ function removeAssetFilesFromDisk(filename: string, variants?: Record<string, st
       }
     }
   }
-  for (const name of candidates) {
+  const names = Array.from(candidates)
+  for (const name of names) {
     const resolved = path.resolve(UPLOAD_DIR, name)
     if (resolved.startsWith(UPLOAD_DIR + path.sep) && fs.existsSync(resolved)) {
       try {
@@ -228,6 +257,9 @@ function removeAssetFilesFromDisk(filename: string, variants?: Record<string, st
         // ignore missing unlink failure
       }
     }
+  }
+  if (process.env.SQL_HOST && names.length) {
+    await db.delete(mediaBlobs).where(inArray(mediaBlobs.filename, names))
   }
 }
 
@@ -865,7 +897,7 @@ async function createApp() {
           }
         }
 
-        removeAssetFilesFromDisk(existing.filename, existing.variants)
+        await removeAssetFilesAndBlobs(existing.filename, existing.variants)
 
         await writeAuditLog(req.authUser!.email, 'replace', 'media_asset', id, `${existing.originalName} -> ${safeOriginal}`)
         res.json({ asset: updated })
@@ -878,21 +910,50 @@ async function createApp() {
 
   app.use(express.json({ limit: '1mb' }))
 
-  // Confined upload file serving
-  app.get('/uploads/:filename', (req: Request, res: Response) => {
+  // Confined upload file serving with Cloud SQL media blob hydration fallback
+  app.get('/uploads/:filename', async (req: Request, res: Response) => {
     const requested = path.basename(String(req.params.filename || ''))
     if (!requested || requested.includes('..')) {
       res.status(400).send('Invalid filename')
       return
     }
     const resolved = path.resolve(UPLOAD_DIR, requested)
-    if (!resolved.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
-      res.status(404).send('File not found')
+    if (!resolved.startsWith(UPLOAD_DIR + path.sep)) {
+      res.status(400).send('Invalid filename')
       return
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-    res.sendFile(resolved)
+    if (fs.existsSync(resolved)) {
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+      res.sendFile(resolved)
+      return
+    }
+    if (process.env.SQL_HOST) {
+      try {
+        const [blob] = await db
+          .select({ mimeType: mediaBlobs.mimeType, dataBase64: mediaBlobs.dataBase64 })
+          .from(mediaBlobs)
+          .where(eq(mediaBlobs.filename, requested))
+          .limit(1)
+        if (blob) {
+          const buf = Buffer.from(blob.dataBase64, 'base64')
+          fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+          try {
+            fs.writeFileSync(resolved, buf)
+          } catch {
+            // Serve directly even if ephemeral disk is read-only
+          }
+          res.setHeader('Content-Type', blob.mimeType || 'application/octet-stream')
+          res.setHeader('X-Content-Type-Options', 'nosniff')
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+          res.send(buf)
+          return
+        }
+      } catch (err) {
+        console.error('Media blob hydration error:', err)
+      }
+    }
+    res.status(404).send('File not found')
   })
 
   // Health
@@ -1128,7 +1189,7 @@ async function createApp() {
         health: {
           databaseConnected: true,
           databaseMode: 'Cloud SQL PostgreSQL',
-          storageMode: process.env.FIREBASE_STORAGE_BUCKET ? 'Cloud Bucket + Local Cache' : 'Local Disk (/uploads)',
+          storageMode: process.env.SQL_HOST ? 'Cloud SQL Durable Media + Local Cache' : 'Local Disk (/uploads)',
           pendingContactQueue: pendingQueue,
         },
         recentMessages,
@@ -1962,7 +2023,7 @@ async function createApp() {
       }
 
       await db.delete(mediaAssets).where(eq(mediaAssets.id, id))
-      removeAssetFilesFromDisk(existing.filename, existing.variants)
+      await removeAssetFilesAndBlobs(existing.filename, existing.variants)
       await writeAuditLog(req.authUser!.email, 'delete', 'media_asset', id, existing.originalName)
       res.json({ ok: true })
     } catch (err) {

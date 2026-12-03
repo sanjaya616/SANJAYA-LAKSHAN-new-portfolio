@@ -157,7 +157,7 @@ export class Map
     {
         this.texture = {}
         this.texture.element = this.element.querySelector('.js-texture')
-        this.texture.previousUrl = null
+        this.texture.previousUrl = this.texture.element.getAttribute('src') || '/ui/map/map-day.webp'
 
         this._listen(this.texture.element, 'load', () =>
         {

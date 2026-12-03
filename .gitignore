@@ -4,7 +4,9 @@ dist
 .vercel
 .VSCodeCounter
 .env*
+!.env.example
 .autosave
 .contact-retry-queue.json
+uploads/
 *.wav
 !static/sounds/music/*.wav

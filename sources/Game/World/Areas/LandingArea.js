@@ -35,16 +35,16 @@ export class LandingArea extends Area
         {
             shape.moveTo(0.42, 0.68)
             shape.lineTo(-0.42, 0.68)
-            shape.lineTo(-0.42, 0.14)
-            shape.lineTo(0.14, 0.14)
-            shape.lineTo(0.14, -0.14)
-            shape.lineTo(-0.42, -0.14)
+            shape.lineTo(-0.42, -0.12)
+            shape.lineTo(0.16, -0.12)
+            shape.lineTo(0.16, -0.42)
+            shape.lineTo(-0.42, -0.42)
             shape.lineTo(-0.42, -0.68)
             shape.lineTo(0.42, -0.68)
-            shape.lineTo(0.42, -0.14)
-            shape.lineTo(-0.14, -0.14)
-            shape.lineTo(-0.14, 0.14)
             shape.lineTo(0.42, 0.14)
+            shape.lineTo(-0.16, 0.14)
+            shape.lineTo(-0.16, 0.42)
+            shape.lineTo(0.42, 0.42)
             shape.closePath()
         }
         else if(letter === 'A')
@@ -168,14 +168,9 @@ export class LandingArea extends Area
     setLetters()
     {
         const references = this.references.items.get('letters') || []
-        const sortedRefs = [...references].sort((a, b) => a.position.x - b.position.x)
 
-        const startPos = sortedRefs.length
-            ? sortedRefs[0].position.clone()
-            : new THREE.Vector3(38.38, 0.745, 44.25)
-        const endPos = sortedRefs.length > 1
-            ? sortedRefs[sortedRefs.length - 1].position.clone()
-            : new THREE.Vector3(49.70, 0.745, 38.97)
+        const leftPos = new THREE.Vector3(47.20, 0.745, 34.80)
+        const rightPos = new THREE.Vector3(45.20, 0.745, 43.00)
 
         // Remove upstream block letters cleanly
         for(const reference of references)
@@ -184,25 +179,37 @@ export class LandingArea extends Area
                 this.game.objects.disable(reference.userData.object)
         }
 
-        const dir = new THREE.Vector3().subVectors(endPos, startPos)
-        const centerPos = new THREE.Vector3().addVectors(startPos, endPos).multiplyScalar(0.5)
-        const rowLength = Math.max(8, dir.length() + 2.2)
+        // Vector from screen-left toward screen-right relative to the landing chase camera
+        const dir = new THREE.Vector3().subVectors(rightPos, leftPos)
+        const centerPos = new THREE.Vector3().addVectors(leftPos, rightPos).multiplyScalar(0.5)
+        const rowLength = Math.max(8, dir.length() + 1.9)
         const yaw = Math.atan2(-dir.z, dir.x)
         const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
-        const normal = new THREE.Vector3(-dir.z, 0, dir.x).normalize()
+        // Local +Z faces toward the landing spawn plaza & chase camera
+        const frontNormal = new THREE.Vector3(-dir.z, 0, dir.x).normalize()
 
-        // Architectural slate plinth anchoring the two-row 3D name monument cleanly
+        // Two-tier architectural slate plinth anchoring SANJAYA (upper tier) above LAKSHAN (flush front deck)
         const plinthGroup = new THREE.Group()
         const plinthMat = new MeshDefaultMaterial({ colorNode: color('#24202e') })
-        const plinthMesh = new THREE.Mesh(new THREE.BoxGeometry(rowLength, 0.08, 3.1), plinthMat)
-        plinthMesh.position.y = 0.04
-        plinthGroup.add(plinthMesh)
+        const trimMat = new MeshDefaultMaterial({ colorNode: color('#EC6D2C') })
+
+        const lowerMesh = new THREE.Mesh(new THREE.BoxGeometry(rowLength, 0.03, 3.4), plinthMat)
+        lowerMesh.position.y = 0.015
+        plinthGroup.add(lowerMesh)
+
+        const upperMesh = new THREE.Mesh(new THREE.BoxGeometry(rowLength - 0.3, 1.16, 1.36), plinthMat)
+        upperMesh.position.set(0, 0.61, -1.20)
+        plinthGroup.add(upperMesh)
+
+        const upperTrim = new THREE.Mesh(new THREE.BoxGeometry(rowLength - 0.26, 0.045, 1.40), trimMat)
+        upperTrim.position.set(0, 1.18, -1.20)
+        plinthGroup.add(upperTrim)
 
         this.game.objects.add(
             {
                 model: plinthGroup,
                 updateMaterials: false,
-                castShadow: false,
+                castShadow: true,
                 receiveShadow: true,
                 parent: this.game.scene
             },
@@ -213,7 +220,8 @@ export class LandingArea extends Area
                 friction: 0.75,
                 restitution: 0.05,
                 colliders: [
-                    { shape: 'cuboid', parameters: [ rowLength * 0.5, 0.04, 1.55 ], position: { x: 0, y: 0.04, z: 0 }, category: 'floor' }
+                    { shape: 'cuboid', parameters: [ rowLength * 0.5, 0.015, 1.7 ], position: { x: 0, y: 0.015, z: 0 }, category: 'floor' },
+                    { shape: 'cuboid', parameters: [ (rowLength - 0.3) * 0.5, 0.58, 0.68 ], position: { x: 0, y: 0.61, z: -1.20 }, category: 'floor' }
                 ]
             }
         )
@@ -221,24 +229,24 @@ export class LandingArea extends Area
         const paletteHex = ['#EC6D2C', '#FFF9F0', '#3E3A4D', '#FFF9F0', '#58D5C9', '#EC6D2C', '#FFF9F0']
         const materials = {}
         const rows = [
-            { word: 'SANJAYA', offset: 0.68 },
-            { word: 'LAKSHAN', offset: -0.68 }
+            { word: 'SANJAYA', offset: -1.20, y: 1.925 },
+            { word: 'LAKSHAN', offset: 0.65, y: 0.755 }
         ]
 
         const reducedMotion = Boolean(this.game.quality?.reducedMotion)
         let letterIndex = 0
 
-        for(const { word, offset } of rows)
+        for(const { word, offset, y } of rows)
         {
             for(let i = 0; i < word.length; i++)
             {
                 const char = word[i]
                 const t = word.length > 1 ? i / (word.length - 1) : 0.5
-                const pos = new THREE.Vector3().lerpVectors(startPos, endPos, t)
-                pos.addScaledVector(normal, offset)
-                pos.y = 0.82
+                const pos = new THREE.Vector3().lerpVectors(leftPos, rightPos, t)
+                pos.addScaledVector(frontNormal, offset)
+                pos.y = y
 
-                const colorHex = paletteHex[(i + (offset < 0 ? 2 : 0)) % paletteHex.length]
+                const colorHex = paletteHex[(i + (word === 'LAKSHAN' ? 2 : 0)) % paletteHex.length]
                 if(!materials[colorHex])
                 {
                     materials[colorHex] = new MeshDefaultMaterial({
@@ -248,7 +256,7 @@ export class LandingArea extends Area
 
                 const geometry = this.createLetterGeometry(char)
                 const mesh = new THREE.Mesh(geometry, materials[colorHex])
-                mesh.name = offset > 0 ? `sanjayaLetter_${char}_${i}` : `sanjayaLetter_lakshan_${char}_${i}`
+                mesh.name = word === 'SANJAYA' ? `sanjayaLetter_${char}_${i}` : `sanjayaLetter_lakshan_${char}_${i}`
 
                 const wrapper = new THREE.Group()
                 wrapper.add(mesh)
@@ -265,11 +273,11 @@ export class LandingArea extends Area
                         type: 'dynamic',
                         position: pos,
                         rotation: rotation,
-                        mass: 2.2,
-                        friction: 0.78,
-                        restitution: 0.08,
-                        linearDamping: 0.65,
-                        angularDamping: 0.80,
+                        mass: 0.35,
+                        friction: 0.55,
+                        restitution: 0.12,
+                        linearDamping: 0.25,
+                        angularDamping: 0.35,
                         ccd: true,
                         sleeping: true,
                         colliders: [
@@ -587,7 +595,7 @@ export class LandingArea extends Area
     setAboutPhotoWall()
     {
         const wallPos = new THREE.Vector3(38.8, 0, 31.2)
-        const wallRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.18)
+        const wallRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 1.18)
 
         const wallGroup = new THREE.Group()
         wallGroup.name = 'sanjayaAboutPhotoWall'

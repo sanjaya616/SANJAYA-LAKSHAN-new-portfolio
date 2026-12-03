@@ -31,3 +31,16 @@ All notable architectural, 3D driving world, Classic Portfolio Website, Case Stu
 - Synchronized `PortfolioUI` across Classic Reader routes (`/`, `/about`, `/projects`, `/skills`, `/journey`, `/experience`, `/highlights`, `/services`, `/resume`, `/contact`, `/guide`, `/achievements`, `/projects/:slug`, `/admin`, and 404).
 - Added project filtering by category, status badge, technology dropdown, and search, plus `Ctrl+K` / `Cmd+K` Command Palette search and Daylight / Dark Reader theme toggle.
 - Implemented Express 5 API (`/api/health`, `/api/portfolio`, `/api/portfolio/projects/:slug`, `/api/contact`, `/api/admin/*`) backed by Cloud SQL PostgreSQL (`asia-south1`) with Drizzle ORM (`src/db/schema.ts`, `src/db/seed.ts`), Firebase Admin fail-closed auth (`ADMIN_ALLOWED_EMAILS`), Sharp media optimization, and Playwright E2E + unit test suites.
+
+---
+
+## [1.2.0] - 3D Monument Architecture, Classic Editorial Polish & Durable Cloud SQL Media
+
+### 3D Landing Plaza & HUD Layout
+- Re-oriented and elevated the two-tier architectural slate monument (`SANJAYA` upper tier, `LAKSHAN` front tier) cleanly onto the grass-free paved landing courtyard (`LandingArea.js`), fixed `S` extrusion polygon geometry, and cleared obstructing trees, crates, bushes, and foreground pole lights (`Trees.js`, `ExplosiveCrates.js`, `Bushes.js`, `PoleLights.js`).
+- Removed negative-overshoot intro easings (`Reveal.js`), added `gsap.ticker.lagSmoothing(0)` (`Game.js`), honored `#skip` timing (`Intro.js`), and normalized playlist audio URLs (`Audio.js`).
+- Resolved compact 375px HUD top-bar collisions (`hud.styl`) and eliminated empty pre-open map `<img>` elements (`index.html`, `Map.js`).
+
+### Classic Website Editorial Craft & Media Durability
+- Upgraded Classic Portfolio Reader typography (`Pally-Bold` / `Pally-Medium`), obsidian & Daylight palettes, `1060px` responsive menu breakpoint, 2-column hero rhythm, hairline marquee strip, compact featured showcase cards, and clean case study callouts (`PortfolioUI.js`, `portfolio.styl`, `lms-overview.png`).
+- Added PostgreSQL `media_blobs` table (`src/db/schema.ts`) and `/uploads/:filename` automatic hydration and cleanup (`server.ts`) so uploaded media persists durably across container restarts.

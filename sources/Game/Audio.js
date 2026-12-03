@@ -190,9 +190,12 @@ export class Audio
 
         for(const song of this.playlist.songs)
         {
+            const songSrc = (typeof song.path === 'string' && !song.path.startsWith('/') && !/^https?:\/\//.test(song.path))
+                ? `/${song.path}`
+                : song.path
             song.loaded = false
             song.sound = new Howl({
-                src: [ song.path ],
+                src: [ songSrc ],
                 pool: 0,
                 autoplay: false,
                 loop: false,

@@ -195,7 +195,7 @@ export class Reveal
                 this.distance,
                 {
                     value: 30,
-                    ease: reducedMotion ? 'power1.out' : 'back.in(1.3)',
+                    ease: reducedMotion ? 'power1.out' : 'power2.in',
                     duration: 2 / speedMultiplier,
                     overwrite: true,
                     onComplete: () =>
@@ -221,7 +221,7 @@ export class Reveal
                 this.game.view.zoom,
                 {
                     baseRatio: 0,
-                    ease: reducedMotion ? 'power1.out' : 'back.in(1.5)',
+                    ease: reducedMotion ? 'power1.out' : 'power2.inOut',
                     duration: 1.75 / speedMultiplier,
                     overwrite: true,
                     onComplete: () =>

@@ -97,23 +97,28 @@
         flex-shrink 0
         padding 4px 8px
         border-radius 7px
-        font-family "Amatic SC", sans-serif
-        font-size 1.45rem
+        font-family "Pally-Bold", "Nunito", sans-serif
+        font-size 1.04rem
         font-weight 700
-        letter-spacing 0.05em
-        color #FFF9F0
+        letter-spacing -0.015em
+        color #f3f1ed
         white-space nowrap
         @media only screen and (max-width 480px)
             gap 5px
             padding 3px 4px
-            font-size 1.18rem
+            font-size 0.92rem
+            max-width 138px
             min-width 0
             overflow hidden
             text-overflow ellipsis
 
+            span
+                overflow hidden
+                text-overflow ellipsis
+
         &:hover
-            background rgba(236, 109, 44, 0.14)
-            color #F5E9D4
+            background rgba(196, 165, 116, 0.14)
+            color #f3f1ed
 
         .brand-mark
             display inline-flex
@@ -122,8 +127,8 @@
             width 22px
             height 22px
             border-radius 5px
-            background #EC6D2C
-            color #1D1C24
+            background #c4a574
+            color #0d0d0d
             font-family "Nunito", sans-serif
             font-size 0.68rem
             font-weight 900
@@ -146,7 +151,7 @@
         &::-webkit-scrollbar
             display none
 
-        @media only screen and (max-width 720px)
+        @media only screen and (max-width 1060px)
             display none
             position absolute
             top calc(100% + 6px)
@@ -155,8 +160,8 @@
             flex-direction column
             align-items stretch
             padding 8px
-            background rgba(29, 28, 36, 0.98)
-            border 1px solid rgba(245, 233, 212, 0.24)
+            background rgba(17, 17, 21, 0.98)
+            border 1px solid rgba(255, 255, 255, 0.12)
             border-radius 10px
             box-shadow 0 12px 28px rgba(0, 0, 0, 0.48)
             z-index 25
@@ -168,22 +173,22 @@
         flex-shrink 0
         padding 5px 10px
         border-radius 6px
-        font-size 0.76rem
+        font-size 0.77rem
         font-weight 700
-        color rgba(255, 249, 240, 0.88)
+        color rgba(243, 241, 237, 0.84)
         border 1px solid transparent
         white-space nowrap
         text-align left
         transition color 0.15s, border-color 0.15s, background-color 0.15s
 
         &:hover
-            color #FFF9F0
-            background rgba(245, 233, 212, 0.09)
+            color #f3f1ed
+            background rgba(255, 255, 255, 0.06)
 
         &.is-active
-            color #FFF9F0
-            border-color rgba(236, 109, 44, 0.78)
-            background rgba(236, 109, 44, 0.18)
+            color #f3f1ed
+            border-color rgba(196, 165, 116, 0.55)
+            background rgba(196, 165, 116, 0.14)
 
     .classic-nav-utils
         display flex
@@ -195,21 +200,21 @@
         display none
         padding 5px 10px
         border-radius 6px
-        border 1px solid rgba(245, 233, 212, 0.3)
-        background rgba(255, 255, 255, 0.06)
+        border 1px solid rgba(255, 255, 255, 0.18)
+        background rgba(255, 255, 255, 0.05)
         font-size 0.74rem
         font-weight 700
-        color #F5E9D4
+        color #f3f1ed
         white-space nowrap
 
-        @media only screen and (max-width 720px)
+        @media only screen and (max-width 1060px)
             display inline-flex
             align-items center
 
         &.is-active
-            border-color #EC6D2C
-            color #FFF9F0
-            background rgba(236, 109, 44, 0.22)
+            border-color #c4a574
+            color #f3f1ed
+            background rgba(196, 165, 116, 0.2)
 
         @media only screen and (max-width 480px)
             padding 5px 7px
@@ -218,23 +223,32 @@
     .classic-mode-btn
         padding 5px 10px
         border-radius 6px
-        border 1px solid rgba(33, 150, 139, 0.75)
-        background rgba(33, 150, 139, 0.18)
+        border 1px solid rgba(196, 165, 116, 0.62)
+        background rgba(196, 165, 116, 0.14)
         font-size 0.74rem
         font-weight 700
-        color #FFF9F0
+        color #f3f1ed
         white-space nowrap
         transition border-color 0.15s, background-color 0.15s, color 0.15s
+
+        .mode-short
+            display none
 
         @media only screen and (max-width 480px)
             padding 5px 7px
             font-size 0.69rem
 
+            .mode-full
+                display none
+
+            .mode-short
+                display inline
+
         &:hover,
         &.is-active
-            border-color #EC6D2C
-            color #FFF9F0
-            background rgba(236, 109, 44, 0.28)
+            border-color #c4a574
+            color #0d0d0d
+            background #c4a574
 
         html.is-webgl-fallback &
             display none
@@ -1039,51 +1053,195 @@ html.is-webgl-fallback
         white-space normal
         overflow-y auto
         overflow-x hidden
-        padding 74px 20px 56px
+        padding 78px 24px 64px
         z-index 10
-        background radial-gradient(ellipse at top left, #262430, #1D1C24)
-        color #FFF9F0
+        background #0d0d0d
+        color #f3f1ed
         scroll-padding-top 76px
 
+        .portfolio-displayname,
+        .portfolio-card-title,
+        .portfolio-subheading,
+        .reader-footer-brand
+            font-family "Pally-Bold", "Nunito", sans-serif
+            letter-spacing -0.02em
+
+        .portfolio-subheading
+            font-family "Pally-Medium", "Nunito", sans-serif
+            font-size 1.18rem
+            color #f3f1ed
+
+        .portfolio-section-note,
+        .portfolio-card-desc,
+        .portfolio-milestone .desc,
+        .experience-org,
+        .case-study-statement,
+        .faq-answer
+            color #a39f98
+
+        .portfolio-role,
+        .portfolio-project-number,
+        .featured-snap-number,
+        .reader-stat-card strong
+            color #c4a574
+
+        .portfolio-chip-btn
+            border-color rgba(255, 255, 255, 0.14)
+            background #151519
+            color #f3f1ed
+
+            &.is-primary
+                background #c4a574
+                border-color #c4a574
+                color #0d0d0d
+
+                &:hover
+                    background #d6ba8b
+                    border-color #d6ba8b
+                    color #0d0d0d
+
+            &:hover,
+            &.is-active
+                border-color #c4a574
+                background rgba(196, 165, 116, 0.14)
+                color #f3f1ed
+
+        .portfolio-card,
+        .reader-stat-card,
+        .portfolio-milestone,
+        .experience-card,
+        .portfolio-faq-item,
+        .portfolio-fact,
+        .skill-tech-card,
+        .process-step-card,
+        .challenge-pair-card,
+        .case-study-stack-group,
+        .portfolio-contact-form
+            background #151519
+            border-color rgba(255, 255, 255, 0.09)
+
+        .portfolio-card.is-featured,
+        .portfolio-card:hover
+            border-color rgba(196, 165, 116, 0.45)
+
     .portfolio-reader-inner
-        max-width 1020px
+        max-width 1040px
         margin 0 auto
         display flex
         flex-direction column
-        gap 22px
-
-    .reader-banner
-        padding 14px 16px
-        border-radius 10px
-        border 1px solid rgba(236, 109, 44, 0.42)
-        background rgba(236, 109, 44, 0.1)
-        display flex
-        align-items center
-        justify-content space-between
-        flex-wrap wrap
-        gap 10px
+        gap 0
 
     .reader-section
-        padding 22px
-        border-radius 12px
-        border 1px solid rgba(245, 233, 212, 0.16)
-        background rgba(255, 255, 255, 0.03)
+        padding 36px 0 32px
+        border-radius 0
+        border none
+        border-bottom 1px solid rgba(255, 255, 255, 0.08)
+        background transparent
         scroll-margin-top 74px
 
         h1, h2
-            font-family "Amatic SC", sans-serif
-            font-size 2.2rem
-            color #F5E9D4
-            margin-bottom 10px
+            font-family "Pally-Bold", "Nunito", sans-serif
+            font-size clamp(1.5rem, 2.5vw, 1.95rem)
+            font-weight 700
+            letter-spacing -0.025em
+            line-height 1.15
+            color #f3f1ed
+            margin-bottom 12px
 
     .reader-hero
-        border-color rgba(236, 109, 44, 0.34)
-        background linear-gradient(155deg, rgba(236, 109, 44, 0.08), rgba(29, 28, 36, 0.4))
+        padding-top 18px
+        padding-bottom 32px
+
+    .reader-hero-layout
+        display grid
+        grid-template-columns minmax(0, 1fr) 268px
+        gap 28px
+        align-items start
+
+        @media only screen and (max-width 780px)
+            grid-template-columns 1fr
+            gap 18px
+
+    .reader-hero-kicker
+        font-size 0.72rem
+        font-weight 700
+        text-transform uppercase
+        letter-spacing 0.1em
+        color #c4a574
+        margin-bottom 8px
+
+    .reader-hero .portfolio-displayname
+        font-family "Pally-Bold", "Nunito", sans-serif
+        font-size clamp(2.2rem, 4.4vw, 3.25rem)
+        line-height 1.05
+        letter-spacing -0.03em
+        margin-bottom 8px
+        color #f3f1ed
+
+    .reader-hero .portfolio-role
+        font-size 1rem
+        font-weight 700
+        color #c4a574
+        margin-bottom 12px
+
+    .reader-hero-lead
+        font-size 0.94rem
+        line-height 1.65
+        color rgba(243, 241, 237, 0.86)
+        max-width 62ch
+        margin 0 0 12px
+
+    .reader-hero-aside
+        padding 16px
+        border-radius 10px
+        border 1px solid rgba(255, 255, 255, 0.1)
+        background #151519
+
+    .reader-hero-identity
+        display flex
+        flex-direction column
+        gap 14px
+
+        @media only screen and (max-width 780px)
+            flex-direction row
+            align-items center
+
+        @media only screen and (max-width 480px)
+            flex-direction column
+            align-items flex-start
+
+    .reader-hero-meta-rows
+        display flex
+        flex-direction column
+        gap 10px
+        width 100%
+
+        div
+            display flex
+            flex-direction column
+            gap 2px
+            padding-top 8px
+            border-top 1px solid rgba(255, 255, 255, 0.07)
+
+            &:first-child
+                padding-top 0
+                border-top none
+
+        span
+            font-size 0.66rem
+            text-transform uppercase
+            letter-spacing 0.08em
+            color #a39f98
+
+        strong
+            font-size 0.8rem
+            font-weight 700
+            color #f3f1ed
 
     .reader-cards-grid
         display grid
         grid-template-columns repeat(2, minmax(0, 1fr))
-        gap 12px
+        gap 14px
 
         @media only screen and (max-width 700px)
             grid-template-columns 1fr
@@ -2158,23 +2316,15 @@ html.is-webgl-fallback
 .portfolio-availability-badge
     display inline-flex
     align-items center
-    gap 6px
-    margin-top 4px
+    margin 4px 0 8px
     padding 4px 10px
-    border-radius 6px
-    border 1px solid rgba(33, 150, 139, 0.55)
-    background rgba(33, 150, 139, 0.16)
-    color #d7faf5
-    font-size 0.74rem
+    border-radius 5px
+    border 1px solid rgba(196, 165, 116, 0.38)
+    background rgba(196, 165, 116, 0.1)
+    color #e9dcc6
+    font-size 0.72rem
     font-weight 700
-
-    &::before
-        content ""
-        width 7px
-        height 7px
-        border-radius 50%
-        background #21968B
-        flex-shrink 0
+    letter-spacing 0.02em
 
 .portfolio-availability-card
     padding 12px 14px
@@ -2500,15 +2650,19 @@ html.is-webgl-fallback
 /* Marquee Technologies Ticker */
 .reader-marquee-wrap
     overflow hidden
-    border-radius 10px
-    border 1px solid rgba(245, 233, 212, 0.14)
-    background rgba(255, 255, 255, 0.025)
-    padding 10px 0
+    border-radius 0
+    border-top 1px solid rgba(255, 255, 255, 0.09)
+    border-bottom 1px solid rgba(255, 255, 255, 0.09)
+    border-left none
+    border-right none
+    background transparent
+    padding 13px 0
+    margin 8px 0
 
 .reader-marquee-track
     display flex
     width max-content
-    animation readerMarquee 32s linear infinite
+    animation readerMarquee 36s linear infinite
 
     .reader-marquee-wrap:hover &,
     .reader-marquee-wrap:focus-within &
@@ -2518,14 +2672,14 @@ html.is-webgl-fallback
         animation none
         width auto
         flex-wrap wrap
-        gap 8px
-        padding 0 12px
+        gap 8px 14px
+        padding 0
 
 .reader-marquee-group
     display flex
     align-items center
-    gap 10px
-    padding-right 10px
+    gap 14px
+    padding-right 14px
 
     @media (prefers-reduced-motion: reduce)
         flex-wrap wrap
@@ -2534,14 +2688,19 @@ html.is-webgl-fallback
 
 .marquee-pill
     flex-shrink 0
-    padding 4px 10px
-    border-radius 6px
-    border 1px solid rgba(245, 233, 212, 0.18)
-    background rgba(255, 255, 255, 0.04)
-    font-size 0.74rem
+    padding 0
+    border none
+    background transparent
+    font-size 0.76rem
     font-weight 700
-    color #F5E9D4
+    letter-spacing 0.03em
+    color #a39f98
     white-space nowrap
+
+.marquee-sep
+    color rgba(196, 165, 116, 0.55)
+    font-weight 700
+    flex-shrink 0
 
 @keyframes readerMarquee
     from
@@ -2556,7 +2715,7 @@ html.is-webgl-fallback
     justify-content space-between
     flex-wrap wrap
     gap 10px
-    margin-bottom 14px
+    margin-bottom 16px
 
 .featured-carousel-controls
     display flex
@@ -2565,7 +2724,7 @@ html.is-webgl-fallback
 
 .featured-snap-track
     display flex
-    gap 14px
+    gap 16px
     overflow-x auto
     scroll-snap-type x mandatory
     scroll-padding 4px
@@ -2577,21 +2736,21 @@ html.is-webgl-fallback
         cursor grabbing
 
     &:focus-visible
-        outline 2px solid #EC6D2C
+        outline 2px solid #c4a574
         outline-offset 4px
 
 .featured-snap-card
-    flex 0 0 min(440px, 86vw)
+    flex 0 0 @css{ clamp(295px, 38vw, 410px) }
     scroll-snap-align start
     position relative
     overflow hidden
     display flex
     flex-direction column
     gap 10px
-    padding 14px
-    border-radius 11px
-    border 1px solid rgba(236, 109, 44, 0.4)
-    background rgba(255, 255, 255, 0.035)
+    padding 15px
+    border-radius 10px
+    border 1px solid rgba(255, 255, 255, 0.1)
+    background #151519
     transition border-color 0.18s, background-color 0.18s
 
     > *
@@ -2599,21 +2758,26 @@ html.is-webgl-fallback
         z-index 1
 
     &:hover
-        border-color rgba(236, 109, 44, 0.85)
-        background rgba(245, 233, 212, 0.055)
+        border-color rgba(196, 165, 116, 0.55)
+        background #1a1a20
 
 .featured-snap-top
     display flex
-    align-items center
+    align-items flex-start
     justify-content space-between
     gap 8px
 
+    .portfolio-card-meta-right
+        justify-content flex-end
+        text-align right
+
 .featured-snap-number
-    font-family "Amatic SC", sans-serif
-    font-size 1.7rem
+    font-family "Pally-Bold", "Nunito", sans-serif
+    font-size 1.15rem
     font-weight 700
     line-height 1
-    color #EC6D2C
+    color #c4a574
+    font-variant-numeric tabular-nums
 
 .featured-snap-media
     width 100%
@@ -2738,26 +2902,26 @@ html.is-webgl-fallback
         scroll-margin-top 80px
 
 .case-study-callout
-    padding 12px 14px
+    padding 14px 16px
     border-radius 9px
-    border-left 3px solid #21968B
-    background rgba(33, 150, 139, 0.1)
-    margin 10px 0
+    border 1px solid rgba(255, 255, 255, 0.12)
+    background rgba(255, 255, 255, 0.03)
+    margin 12px 0
 
     .callout-label
         display block
         font-size 0.66rem
         font-weight 900
         text-transform uppercase
-        letter-spacing 0.07em
-        color #9df2e8
-        margin-bottom 4px
+        letter-spacing 0.08em
+        color #c4a574
+        margin-bottom 5px
 
     p
         margin 0
-        font-size 0.85rem
-        line-height 1.58
-        color #FFF9F0
+        font-size 0.86rem
+        line-height 1.62
+        color #f3f1ed
 
 .portfolio-chip-btn.is-disabled-badge
     opacity 0.65
@@ -2842,27 +3006,27 @@ html.is-webgl-fallback
                 padding-top 8px
 
 .case-study-quote
-    margin 12px 0 0
-    padding 14px 16px
+    margin 14px 0 0
+    padding 15px 18px
     border-radius 9px
-    border-left 3px solid #EC6D2C
-    background rgba(236, 109, 44, 0.1)
+    border 1px solid rgba(196, 165, 116, 0.28)
+    background rgba(196, 165, 116, 0.06)
 
     .quote-kicker
         display block
         font-size 0.67rem
         font-weight 900
         text-transform uppercase
-        letter-spacing 0.07em
-        color #EC6D2C
-        margin-bottom 4px
+        letter-spacing 0.08em
+        color #c4a574
+        margin-bottom 5px
 
     p
         margin 0
-        font-size 0.86rem
+        font-size 0.87rem
         font-style italic
-        line-height 1.6
-        color #FFF9F0
+        line-height 1.62
+        color #f3f1ed
 
 .case-study-video-wrap
     width 100%
@@ -3073,55 +3237,82 @@ html.is-webgl-fallback
 /* Daylight Reader Theme (Classic Website Mode) */
 html.is-portfolio-reader.is-reader-light
     .classic-nav
-        background rgba(250, 247, 242, 0.95)
-        border-color rgba(26, 25, 34, 0.15)
-        color #1A1922
+        background rgba(250, 250, 250, 0.94)
+        border-color rgba(23, 23, 26, 0.12)
+        color #17171a
 
         .classic-brand,
         .classic-nav-link,
         .classic-util-btn,
         .classic-mobile-nav-btn,
         .classic-admin-link
-            color #1A1922
+            color #17171a
+
+        .brand-mark
+            background #17171a
+            color #fafafa
 
         .classic-nav-link.is-active
-            background rgba(217, 88, 26, 0.14)
-            border-color #D9581A
-            color #1A1922
+            background rgba(139, 111, 71, 0.12)
+            border-color rgba(139, 111, 71, 0.55)
+            color #17171a
 
         .classic-mode-btn
-            background #D9581A
-            border-color #D9581A
-            color #FFF9F0
+            background #17171a
+            border-color #17171a
+            color #fafafa
 
         .util-kbd
-            background rgba(26, 25, 34, 0.08)
-            color #3E3C4B
+            background rgba(23, 23, 26, 0.07)
+            color #57534e
 
-        @media only screen and (max-width 720px)
+        @media only screen and (max-width 1060px)
             .classic-nav-links
-                background #FAF7F2
-                border-color rgba(26, 25, 34, 0.16)
+                background #ffffff
+                border-color rgba(23, 23, 26, 0.14)
 
     .portfolio-reader
-        background radial-gradient(ellipse at top left, #FFFFFF, #F4EFE6)
-        color #1A1922
+        background #fafafa
+        color #17171a
 
-    .reader-section,
-    .reader-footer,
-    .case-study-toc,
-    .reader-marquee-wrap,
-    .portfolio-contact-form
-        background rgba(255, 255, 255, 0.86)
-        border-color rgba(26, 25, 34, 0.13)
-        color #1A1922
+    .reader-section
+        background transparent
+        border-color rgba(23, 23, 26, 0.09)
+        color #17171a
 
         h1, h2
-            color #1A1922
+            color #17171a
 
     .reader-hero
-        background linear-gradient(155deg, rgba(217, 88, 26, 0.08), rgba(255, 255, 255, 0.92))
-        border-color rgba(217, 88, 26, 0.35)
+        background transparent
+        border-color rgba(23, 23, 26, 0.09)
+
+    .reader-hero-kicker
+        color #8b6f47
+
+    .reader-hero-lead
+        color #3f3d39
+
+    .reader-hero-aside,
+    .reader-footer,
+    .case-study-toc,
+    .portfolio-contact-form
+        background #ffffff
+        border-color rgba(23, 23, 26, 0.1)
+        color #17171a
+
+    .reader-hero-meta-rows div
+        border-top-color rgba(23, 23, 26, 0.08)
+
+        span
+            color #57534e
+
+        strong
+            color #17171a
+
+    .reader-marquee-wrap
+        background transparent
+        border-color rgba(23, 23, 26, 0.1)
 
     .portfolio-card,
     .featured-snap-card,
@@ -3135,11 +3326,12 @@ html.is-portfolio-reader.is-reader-light
     .challenge-pair-card,
     .case-study-stack-group
         background #FFFFFF
-        border-color rgba(26, 25, 34, 0.13)
-        color #1A1922
+        border-color rgba(23, 23, 26, 0.1)
+        color #17171a
 
     .portfolio-card-title,
     .portfolio-displayname,
+    .portfolio-subheading,
     .experience-role,
     .portfolio-milestone .name,
     .reader-footer-brand,
@@ -3148,7 +3340,7 @@ html.is-portfolio-reader.is-reader-light
     .resume-block-head strong,
     .case-study-quote p,
     .case-study-callout p
-        color #1A1922
+        color #17171a
 
     .portfolio-fullname,
     .portfolio-section-note,
@@ -3171,43 +3363,57 @@ html.is-portfolio-reader.is-reader-light
     .portfolio-team-badge,
     .portfolio-category-label,
     .resume-contact-col
-        color #3D3A49
+        color #57534e
 
     .portfolio-role,
     .portfolio-project-number,
     .featured-snap-number,
-    .reader-stat-card strong
-        color #C24B12
+    .reader-stat-card strong,
+    .case-study-callout .callout-label,
+    .case-study-quote .quote-kicker
+        color #8b6f47
 
     .portfolio-chip-btn
-        border-color rgba(26, 25, 34, 0.25)
-        background #FAF7F2
-        color #1A1922
+        border-color rgba(23, 23, 26, 0.2)
+        background #ffffff
+        color #17171a
 
         &.is-primary
-            background #D9581A
-            border-color #D9581A
-            color #FFFFFF
+            background #17171a
+            border-color #17171a
+            color #fafafa
+
+            &:hover
+                background #2e2e34
+                border-color #2e2e34
+                color #fafafa
+
+        &:hover,
+        &.is-active
+            border-color #8b6f47
+            background rgba(139, 111, 71, 0.1)
+            color #17171a
 
         &.is-subtle
-            color #2F2D3A
+            color #3f3d39
 
     .portfolio-search-input,
     .portfolio-tech-select,
     .contact-field input,
     .contact-field textarea
         background #FFFFFF
-        border-color rgba(26, 25, 34, 0.22)
-        color #1A1922
+        border-color rgba(23, 23, 26, 0.2)
+        color #17171a
 
     .portfolio-status-tag
-        color #1A1922
-        background rgba(26, 25, 34, 0.06)
-        border-color rgba(26, 25, 34, 0.2)
+        color #17171a
+        background rgba(23, 23, 26, 0.05)
+        border-color rgba(23, 23, 26, 0.18)
 
     .portfolio-availability-badge
-        color #0D5952
-        background rgba(33, 150, 139, 0.14)
+        color #6e5534
+        border-color rgba(139, 111, 71, 0.35)
+        background rgba(139, 111, 71, 0.09)
 
 @media print
     .classic-nav,
