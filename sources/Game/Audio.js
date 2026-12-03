@@ -711,15 +711,16 @@ export class Audio
         })
 
         // Tab focus / blur
-        window.addEventListener('blur', () =>
+        this._onBlur = () =>
         {
             Howler.mute(true)
 
             if(this.playlist?.current)
                 this.playlist.current.sound.pause()
-        })
+        }
+        window.addEventListener('blur', this._onBlur)
 
-        window.addEventListener('focus', () =>
+        this._onFocus = () =>
         {
             if(!this.mute.active)
             {
@@ -728,8 +729,34 @@ export class Audio
                 if(this.playlist?.current)
                     this.playlist.current.sound.play()
             }
-        })
+        }
+        window.addEventListener('focus', this._onFocus)
 
+    }
+
+    destroy()
+    {
+        if(this._onBlur)
+            window.removeEventListener('blur', this._onBlur)
+        if(this._onFocus)
+            window.removeEventListener('focus', this._onFocus)
+
+        this.groups.forEach((group) =>
+        {
+            for(const item of group.items)
+            {
+                try
+                {
+                    item.howl.stop()
+                    item.howl.unload()
+                }
+                catch
+                {
+                    // Ignore audio unload errors
+                }
+            }
+        })
+        this.groups.clear()
     }
 
     update()

@@ -22,10 +22,15 @@ export class PhysicsVehicle
         this.reverseBrake = 0.42
 
         this.currentSteer = 0
+        this.frontSlipFactor = 1
         this.driftSlipFactor = 1
         this.driftIntensity = 0
+        this.driftAngleDeg = 0
         this.isDrifting = false
         this.sideSpeed = 0
+        this.nitro = 100
+        this.lastImpactForce = 0
+        this.lastImpactTime = 0
 
         this.sideward = new THREE.Vector3(0, 0, 1)
         this.upward = new THREE.Vector3(0, 1, 0)
@@ -98,6 +103,7 @@ export class PhysicsVehicle
             type: 'dynamic',
             position: this.position,
             friction: 0.4,
+            ccd: true,
             rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Euler(0, 1, 0), Math.PI * 0),
             colliders: [
                 { shape: 'cuboid', mass: 2.5, parameters: [ 1.3, 0.4, 0.85 ], position: { x: 0, y: -0.1, z: 0 }, centerOfMass: { x: 0, y: -0.5, z: 0 } }, // Main
@@ -109,6 +115,9 @@ export class PhysicsVehicle
             onCollision: (force, position) =>
             {
                 this.game.audio.groups.get('hitDefault').playRandomNext(force, position)
+                this.lastImpactForce = force
+                this.lastImpactTime = this.game.ticker.elapsed
+                this.events.trigger('impact', [ force, position ])
             }
         })
         this.chassis.physical = object.physical
@@ -465,10 +474,20 @@ export class PhysicsVehicle
     {
         const dt = Math.min(this.game.ticker.deltaScaled || 0.016, 0.05)
 
+        // Nitro consumption & regeneration
+        const isBoostingActive = this.game.player.boosting > 0 && Math.abs(this.game.player.accelerating) > 0.05
+        const boostFactor = isBoostingActive
+            ? (this.nitro > 2 ? this.game.player.boosting : this.game.player.boosting * 0.35)
+            : 0
+        if(isBoostingActive)
+            this.nitro = Math.max(0, this.nitro - 28 * dt)
+        else
+            this.nitro = Math.min(100, this.nitro + 6 * dt)
+
         // Engine force
-        const topSpeed = lerp(this.topSpeed, this.topSpeedBoost, this.game.player.boosting)
+        const topSpeed = lerp(this.topSpeed, this.topSpeedBoost, boostFactor)
         const overflowSpeed = Math.max(0, this.speed - topSpeed)
-        let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * dt
+        let engineForce = (this.game.player.accelerating * (1 + boostFactor * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * dt
 
         // Brake
         let brake = this.game.player.braking
@@ -517,9 +536,14 @@ export class PhysicsVehicle
             angularVelY: angVel.y,
             dt
         })
+        this.frontSlipFactor = drift.frontGripFactor
         this.driftSlipFactor = drift.lateralGripFactor
         this.driftIntensity = drift.driftIntensity
+        this.driftAngleDeg = drift.driftAngleDeg
         this.isDrifting = drift.isDrifting
+
+        if(drift.nitroGain > 0)
+            this.nitro = Math.min(100, this.nitro + drift.nitroGain)
 
         // Apply subtle yaw rotation & anti-spinout clamp while drifting
         if(drift.yawTorqueImpulse !== 0)
@@ -548,7 +572,7 @@ export class PhysicsVehicle
 
             const wheelGrip = isRear
                 ? this.wheels.settings.frictionSlip * drift.lateralGripFactor
-                : this.wheels.settings.frictionSlip
+                : this.wheels.settings.frictionSlip * drift.frontGripFactor
             const wheelStiffness = isRear
                 ? drift.sideFrictionStiffness
                 : this.wheels.settings.sideFrictionStiffness

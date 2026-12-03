@@ -2,12 +2,25 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+    DRIFT_CONFIG,
+    CAMERA_CONFIG,
     smallestAngle,
     dampExp,
     computeProgressiveSteering,
     computeDriftDynamics,
+    computeDriftMetrics,
+    computeCameraFov,
     computeChaseCameraPose
 } from '../sources/Game/utilities/vehicleDynamics.js'
+
+test('DRIFT_CONFIG and CAMERA_CONFIG expose sane driving constants', () =>
+{
+    assert.ok(DRIFT_CONFIG.frontSlipBoost > 1)
+    assert.ok(DRIFT_CONFIG.rearSlipMin < 0.6)
+    assert.ok(DRIFT_CONFIG.nitroGainPerSec > 0)
+    assert.ok(CAMERA_CONFIG.chaseMinDist < CAMERA_CONFIG.chaseMaxDist)
+    assert.ok(CAMERA_CONFIG.fpFovBase > CAMERA_CONFIG.chaseFovBase)
+})
 
 test('smallestAngle handles -PI / +PI wraparound cleanly', () =>
 {
@@ -62,7 +75,7 @@ test('computeProgressiveSteering lowers max lock at high speed and centers quick
     assert.ok(released < lowSpeedSteer * 0.65 && released >= 0)
 })
 
-test('computeDriftDynamics lowers rear lateral grip, adds yaw turn-in, clamps spinouts, and recovers smoothly', () =>
+test('computeDriftDynamics lowers rear lateral grip while keeping front bite, prevents spinouts, and recovers smoothly', () =>
 {
     const drift = computeDriftDynamics({
         handbrake: 1,
@@ -77,11 +90,13 @@ test('computeDriftDynamics lowers rear lateral grip, adds yaw turn-in, clamps sp
     })
 
     assert.equal(drift.isDrifting, true)
-    assert.ok(drift.lateralGripFactor < 0.9, `Expected reduced grip factor < 0.9, got ${drift.lateralGripFactor}`)
+    assert.ok(drift.frontGripFactor > 1.0, `Expected front bite > 1.0, got ${drift.frontGripFactor}`)
+    assert.ok(drift.lateralGripFactor < 0.9, `Expected reduced rear grip factor < 0.9, got ${drift.lateralGripFactor}`)
     assert.ok(drift.sideFrictionStiffness < 2.8, `Expected lower rear friction stiffness, got ${drift.sideFrictionStiffness}`)
     assert.ok(drift.yawTorqueImpulse > 0, 'Expected positive yaw turn-in torque while drifting with steer > 0')
-    assert.ok(Math.abs(drift.angularYClamp) <= 2.55, `Expected angular velocity clamp <= 2.55, got ${drift.angularYClamp}`)
+    assert.ok(Math.abs(drift.angularYClamp) <= DRIFT_CONFIG.maxYawRate, `Expected angular velocity clamp <= ${DRIFT_CONFIG.maxYawRate}, got ${drift.angularYClamp}`)
     assert.ok(drift.driftIntensity > 0.25 && drift.driftIntensity <= 1)
+    assert.ok(drift.nitroGain > 0, 'Expected active drift to accrue nitro energy')
 
     // Smooth recovery after releasing handbrake (no instant snap to 1.0)
     const recoveredStep1 = computeDriftDynamics({
@@ -99,7 +114,36 @@ test('computeDriftDynamics lowers rear lateral grip, adds yaw turn-in, clamps sp
     assert.ok(recoveredStep1.lateralGripFactor < 1.0, 'Expected progressive grip recovery without instant snap')
 })
 
-test('computeChaseCameraPose positions camera strictly behind vehicle forward vector without reversing flips', () =>
+test('computeDriftMetrics computes drift angle, escalating combo multiplier, and score points', () =>
+{
+    const m1 = computeDriftMetrics({
+        sideSpeed: 7,
+        forwardSpeed: 14,
+        driftIntensity: 0.8,
+        isDrifting: true,
+        currentCombo: 1,
+        activeComboTime: 0.5,
+        dt: 0.1
+    })
+    assert.ok(Math.abs(m1.driftAngleDeg - 26.565) < 0.2)
+    assert.equal(m1.nextCombo, 1)
+    assert.ok(m1.pointsEarned > 0)
+    assert.ok(m1.nitroGain > 0)
+
+    const mHighCombo = computeDriftMetrics({
+        sideSpeed: 7,
+        forwardSpeed: 14,
+        driftIntensity: 0.8,
+        isDrifting: true,
+        currentCombo: 3,
+        activeComboTime: 4.5,
+        dt: 0.1
+    })
+    assert.ok(mHighCombo.nextCombo >= 4 && mHighCombo.nextCombo <= 5)
+    assert.ok(mHighCombo.pointsEarned > m1.pointsEarned * 2)
+})
+
+test('computeChaseCameraPose positions camera strictly behind vehicle forward vector, supports lookBack, and avoids reverse flips', () =>
 {
     const pose = computeChaseCameraPose({
         vehPos: { x: 10, y: 0, z: 20 },
@@ -131,4 +175,31 @@ test('computeChaseCameraPose positions camera strictly behind vehicle forward ve
         dt: 0.016
     })
     assert.ok(Math.abs(smallestAngle(pose.azimuth, reversePose.azimuth)) < 0.05)
+
+    // Holding Look Back orbits ahead (+X) of vehicle facing +X
+    let backPose = pose
+    for(let i = 0; i < 30; i++)
+    {
+        backPose = computeChaseCameraPose({
+            vehPos: { x: 10, y: 0, z: 20 },
+            vehForward: { x: 1, y: 0, z: 0 },
+            prevAzimuth: backPose.azimuth,
+            forwardSpeed: 10,
+            speed: 10,
+            lookBack: true,
+            zoomRatio: 0.6,
+            dt: 0.05
+        })
+    }
+    assert.ok(backPose.cameraPos.x > 10, `Expected lookBack camera ahead (+X) of car, got ${backPose.cameraPos.x}`)
+})
+
+test('computeCameraFov scales with speed and boost across camera modes', () =>
+{
+    const baseChase = computeCameraFov({ mode: 'chase', speed: 0, isBoosting: false })
+    const boostChase = computeCameraFov({ mode: 'chase', speed: 28, isBoosting: true })
+    const baseFp = computeCameraFov({ mode: 'firstPerson', speed: 0, isBoosting: false })
+
+    assert.ok(boostChase > baseChase + 3)
+    assert.ok(baseFp > baseChase + 20)
 })

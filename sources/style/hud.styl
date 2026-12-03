@@ -1,0 +1,490 @@
+/* Interactive 3D World HUD, Overlays, Badges, Drift & Telemetry */
+.game-hud
+    display none
+    position fixed
+    inset 0
+    z-index 9
+    pointer-events none
+    -webkit-user-select none
+    user-select none
+
+    html.is-started &
+        display block
+
+    html.is-portfolio-reader &
+    html.is-webgl-fallback &
+        display none !important
+
+.game-hud-top
+    position fixed
+    top 64px
+    right 58px
+    display flex
+    align-items center
+    flex-wrap wrap
+    justify-content flex-end
+    gap 6px
+    pointer-events auto
+    transition opacity 0.2s, transform 0.2s
+
+    html.input-filter-intro &
+    html.input-filter-menu &
+    html.input-filter-modal &
+    html.input-filter-cinematic &
+        opacity 0
+        pointer-events none
+
+    @media only screen and (max-width 640px)
+        top 60px
+        right 52px
+        gap 4px
+
+.hud-pill-btn
+    display inline-flex
+    align-items center
+    gap 5px
+    padding 6px 10px
+    border-radius 8px
+    background rgba(29, 28, 36, 0.9)
+    border 1px solid rgba(245, 233, 212, 0.24)
+    color #FFF9F0
+    font-family "Nunito", sans-serif
+    font-size 0.7rem
+    font-weight 700
+    line-height 1.1
+    backdrop-filter blur(8px)
+    box-shadow 0 6px 18px rgba(0, 0, 0, 0.34)
+    white-space nowrap
+    transition border-color 0.15s, background-color 0.15s, color 0.15s
+
+    @media only screen and (max-width 640px)
+        padding 5px 8px
+        font-size 0.64rem
+
+    &:hover
+        border-color #EC6D2C
+        background rgba(39, 37, 49, 0.96)
+
+    &[aria-pressed="true"],
+    &[aria-expanded="true"]
+        border-color #EC6D2C
+        background rgba(236, 109, 44, 0.24)
+
+    .hud-kbd
+        opacity 0.72
+        font-size 0.62rem
+        padding 1px 4px
+        border-radius 4px
+        border 1px solid rgba(245, 233, 212, 0.28)
+        @media only screen and (max-width 640px)
+            display none
+
+.hud-badge-chip
+    display inline-flex
+    align-items center
+    gap 6px
+    padding 6px 10px
+    border-radius 8px
+    background rgba(29, 28, 36, 0.9)
+    border 1px solid rgba(88, 213, 201, 0.45)
+    color #FFF9F0
+    font-size 0.7rem
+    font-weight 700
+    line-height 1.1
+    backdrop-filter blur(8px)
+    box-shadow 0 6px 18px rgba(0, 0, 0, 0.34)
+    white-space nowrap
+
+    @media only screen and (max-width 640px)
+        padding 5px 8px
+        font-size 0.64rem
+
+    .hud-badge-dot
+        width 8px
+        height 8px
+        border-radius 2px
+        background #58D5C9
+        transform rotate(45deg)
+
+.hud-drive-cluster
+    position fixed
+    left 50%
+    bottom calc(16px + env(safe-area-inset-bottom, 0px))
+    transform translateX(-50%)
+    display flex
+    align-items center
+    gap 12px
+    padding 7px 14px
+    border-radius 10px
+    background rgba(29, 28, 36, 0.9)
+    border 1px solid rgba(245, 233, 212, 0.22)
+    color #FFF9F0
+    backdrop-filter blur(8px)
+    box-shadow 0 8px 22px rgba(0, 0, 0, 0.38)
+    transition opacity 0.2s, transform 0.2s
+
+    html.input-filter-intro &
+    html.input-filter-menu &
+    html.input-filter-modal &
+    html.input-filter-cinematic &
+        opacity 0
+        transform translate(-50%, 10px)
+
+    @media only screen and (max-width 960px)
+        left auto
+        right 12px
+        bottom auto
+        top 176px
+        transform none
+        padding 5px 9px
+        gap 8px
+
+        html.input-filter-intro &
+        html.input-filter-menu &
+        html.input-filter-modal &
+        html.input-filter-cinematic &
+            transform translateY(-8px)
+
+.hud-speed-box
+    display flex
+    align-items baseline
+    gap 4px
+    min-width 64px
+
+    .hud-speed-value
+        font-family "Pally-Medium", "Nunito", sans-serif
+        font-size 1.35rem
+        font-weight 700
+        line-height 1
+        color #FFF9F0
+        @media only screen and (max-width 960px)
+            font-size 1.05rem
+
+    .hud-speed-unit
+        font-size 0.62rem
+        font-weight 700
+        text-transform uppercase
+        letter-spacing 0.06em
+        color #F5E9D4
+        opacity 0.78
+
+.hud-nitro-box
+    display flex
+    flex-direction column
+    gap 3px
+    min-width 86px
+
+    @media only screen and (max-width 640px)
+        min-width 62px
+
+    .hud-nitro-head
+        display flex
+        justify-content space-between
+        font-size 0.6rem
+        font-weight 700
+        letter-spacing 0.06em
+        text-transform uppercase
+        color #F5E9D4
+        opacity 0.85
+
+    .hud-nitro-track
+        width 100%
+        height 6px
+        border-radius 99px
+        background rgba(245, 233, 212, 0.14)
+        overflow hidden
+
+    .hud-nitro-fill
+        width 100%
+        height 100%
+        transform-origin left center
+        background linear-gradient(90deg, #21968B, #EC6D2C)
+
+.hud-best-drift
+    font-size 0.64rem
+    font-weight 700
+    color #F5E9D4
+    opacity 0.76
+    white-space nowrap
+    @media only screen and (max-width 960px)
+        display none
+
+.hud-drift-pill
+    position fixed
+    left 50%
+    bottom calc(76px + env(safe-area-inset-bottom, 0px))
+    transform translate(-50%, 8px)
+    display flex
+    align-items center
+    gap 10px
+    padding 6px 14px
+    border-radius 9px
+    background rgba(29, 28, 36, 0.94)
+    border 1px solid #EC6D2C
+    color #FFF9F0
+    opacity 0
+    pointer-events none
+    transition opacity 0.18s, transform 0.18s
+    box-shadow 0 8px 24px rgba(0, 0, 0, 0.42)
+
+    &.is-active
+        opacity 1
+        transform translate(-50%, 0)
+
+    .hud-drift-combo
+        color #EC6D2C
+        font-weight 900
+        font-size 0.78rem
+        letter-spacing 0.06em
+
+    .hud-drift-score
+        font-weight 900
+        font-size 0.92rem
+
+    .hud-drift-angle
+        font-size 0.68rem
+        color #F5E9D4
+        opacity 0.85
+
+.hud-unstuck-banner
+    position fixed
+    top 66px
+    left 50%
+    transform translate(-50%, -8px)
+    display none
+    align-items center
+    gap 8px
+    padding 7px 14px
+    border-radius 9px
+    background rgba(29, 28, 36, 0.95)
+    border 1px solid #EC6D2C
+    color #FFF9F0
+    font-size 0.74rem
+    font-weight 700
+    box-shadow 0 8px 22px rgba(0, 0, 0, 0.45)
+    pointer-events auto
+    z-index 11
+
+    &.is-visible
+        display inline-flex
+        transform translate(-50%, 0)
+
+    .hud-unstuck-btn
+        padding 4px 10px
+        border-radius 6px
+        background #EC6D2C
+        color #1D1C24
+        font-weight 900
+        font-size 0.72rem
+
+.hud-overlay-backdrop
+    position fixed
+    inset 0
+    z-index 24
+    display none
+    align-items center
+    justify-content center
+    padding 18px
+    background rgba(14, 13, 20, 0.78)
+    backdrop-filter blur(10px)
+    pointer-events auto
+
+    &.is-visible
+        display flex
+
+    html.is-portfolio-reader &
+    html.is-webgl-fallback &
+        display none !important
+
+.hud-overlay-card
+    width 100%
+    max-width 560px
+    max-height calc(100vh - 40px)
+    overflow-y auto
+    padding 22px 24px
+    border-radius 14px
+    background #1D1C24
+    border 1px solid rgba(245, 233, 212, 0.24)
+    color #FFF9F0
+    box-shadow 0 22px 54px rgba(0, 0, 0, 0.58)
+
+    &.is-pause
+        max-width 420px
+
+.hud-overlay-head
+    display flex
+    align-items center
+    justify-content space-between
+    gap 12px
+    margin-bottom 14px
+    padding-bottom 10px
+    border-bottom 1px solid rgba(245, 233, 212, 0.16)
+
+    h2
+        font-family "Amatic SC", sans-serif
+        font-size 2.1rem
+        line-height 1
+        font-weight 700
+        color #FFF9F0
+
+.hud-help-grid
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap 10px
+
+    @media only screen and (max-width 540px)
+        grid-template-columns 1fr
+
+.hud-help-row
+    display flex
+    align-items center
+    justify-content space-between
+    gap 8px
+    padding 8px 10px
+    border-radius 8px
+    background rgba(255, 255, 255, 0.04)
+    border 1px solid rgba(245, 233, 212, 0.12)
+    font-size 0.75rem
+
+    kbd
+        padding 2px 7px
+        border-radius 5px
+        background rgba(236, 109, 44, 0.18)
+        border 1px solid rgba(236, 109, 44, 0.45)
+        color #FFF9F0
+        font-weight 800
+        font-size 0.68rem
+        white-space nowrap
+
+.hud-pause-actions
+    display flex
+    flex-direction column
+    gap 8px
+
+.hud-pause-btn
+    width 100%
+    padding 10px 14px
+    border-radius 9px
+    background rgba(255, 255, 255, 0.05)
+    border 1px solid rgba(245, 233, 212, 0.2)
+    color #FFF9F0
+    font-size 0.82rem
+    font-weight 700
+    text-align left
+    display flex
+    align-items center
+    justify-content space-between
+    transition border-color 0.15s, background-color 0.15s
+
+    &:hover
+        border-color #EC6D2C
+        background rgba(236, 109, 44, 0.16)
+
+    &.is-primary
+        background #EC6D2C
+        border-color #EC6D2C
+        color #1D1C24
+        font-weight 900
+
+        &:hover
+            background #E65448
+            border-color #E65448
+            color #FFF9F0
+
+.hud-telemetry
+    position fixed
+    top 64px
+    left 14px
+    z-index 13
+    width 240px
+    padding 10px 12px
+    border-radius 9px
+    background rgba(16, 15, 22, 0.92)
+    border 1px solid rgba(88, 213, 201, 0.45)
+    color #FFF9F0
+    font-family monospace
+    font-size 0.68rem
+    line-height 1.45
+    display none
+    pointer-events none
+
+    &.is-visible
+        display block
+
+    .hud-telemetry-title
+        font-weight 900
+        color #58D5C9
+        margin-bottom 6px
+        letter-spacing 0.06em
+        text-transform uppercase
+
+    .hud-telemetry-body > div
+        display flex
+        justify-content space-between
+        gap 8px
+
+        span
+            opacity 0.72
+
+.hud-orientation-toast
+    position fixed
+    left 12px
+    right 12px
+    bottom calc(16px + env(safe-area-inset-bottom, 0px))
+    z-index 15
+    display none
+    align-items center
+    justify-content space-between
+    gap 10px
+    padding 9px 12px
+    border-radius 9px
+    background rgba(29, 28, 36, 0.96)
+    border 1px solid rgba(236, 109, 44, 0.55)
+    color #FFF9F0
+    font-size 0.74rem
+    font-weight 700
+    pointer-events auto
+    box-shadow 0 10px 26px rgba(0, 0, 0, 0.45)
+
+    &.is-visible
+        display flex
+
+/* Quick-jump pills bar inside Map Modal */
+.map-quick-jumps
+    position absolute
+    left 10px
+    right 10px
+    bottom 10px
+    z-index 5
+    display flex
+    flex-wrap wrap
+    justify-content center
+    gap 6px
+    padding 7px 10px
+    border-radius 8px
+    background rgba(29, 28, 36, 0.88)
+    border 1px solid rgba(245, 233, 212, 0.24)
+    backdrop-filter blur(8px)
+
+.map-jump-btn
+    padding 4px 10px
+    border-radius 6px
+    border 1px solid rgba(245, 233, 212, 0.28)
+    background rgba(255, 255, 255, 0.06)
+    color #FFF9F0
+    font-size 0.68rem
+    font-weight 700
+    letter-spacing 0.04em
+    text-transform uppercase
+    transition background-color 0.15s, border-color 0.15s
+
+    &:hover
+        border-color #EC6D2C
+        background rgba(236, 109, 44, 0.26)
+
+@media (prefers-reduced-motion: reduce)
+    .hud-pill-btn,
+    .hud-drive-cluster,
+    .hud-drift-pill,
+    .hud-pause-btn
+        transition none !important

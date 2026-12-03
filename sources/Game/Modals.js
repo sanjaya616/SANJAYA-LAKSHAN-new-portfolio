@@ -18,15 +18,31 @@ export class Modals
         this.pending = null
         this.default = null
         this.events = new Events()
+        this._cleanupListeners = []
 
         this.setClose()
         this.setItems()
         this.preopen()
         
-        this.element.addEventListener('transitionend', () =>
+        this._listen(this.element, 'transitionend', () =>
         {
             this.onTransitionEnded()
         })
+    }
+
+    _listen(target, type, fn)
+    {
+        if(!target)
+            return
+        target.addEventListener(type, fn)
+        this._cleanupListeners.push(() => target.removeEventListener(type, fn))
+    }
+
+    destroy()
+    {
+        for(const off of this._cleanupListeners)
+            off()
+        this._cleanupListeners = []
     }
 
     onTransitionEnded()
@@ -97,20 +113,20 @@ export class Modals
 
         for(const element of closeElements)
         {
-            element.addEventListener('click', () =>
+            this._listen(element, 'click', () =>
             {
                 this.pending = null
                 this.close()
             })
         }
 
-        this.element.addEventListener('click', (event) =>
+        this._listen(this.element, 'click', (event) =>
         {
             if(event.target === this.element)
                 this.close()
         })
 
-        document.addEventListener('keydown', (event) =>
+        this._listen(document, 'keydown', (event) =>
         {
             if(event.key === 'Escape' && this.game.isWebGLFallback && (this.state === Modals.OPEN || this.state === Modals.OPENING))
                 this.close()

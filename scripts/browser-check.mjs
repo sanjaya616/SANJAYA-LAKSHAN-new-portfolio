@@ -128,7 +128,7 @@ async function runDesktopAndMobileChecks()
         const pageErrors = []
         const consoleErrors = []
         const failedAssetRequests = []
-        page.on('pageerror', err => pageErrors.push(err.message))
+        page.on('pageerror', err => pageErrors.push(err.stack || err.message))
         page.on('console', msg =>
         {
             if(msg.type() === 'error')
@@ -254,7 +254,7 @@ async function runDesktopAndMobileChecks()
             buttons[11] = { pressed: true, touched: true, value: 1 }
             window.__mockGamepad = { id: 'Mock Pad', index: 0, connected: true, mapping: 'standard', axes: [ 0, 0, 0, 0 ], buttons }
         })
-        await page.waitForTimeout(200)
+        await page.waitForFunction(() => window.game.view.mode === 2, { timeout: 4000 })
         const modeAfterR3 = await page.evaluate(() =>
         {
             window.__mockGamepad = null
@@ -270,13 +270,34 @@ async function runDesktopAndMobileChecks()
             await page.waitForFunction(() => window.game.inputs.filters.has('wandering'), { timeout: 10000 })
         }
 
+        // Verify GameHUD elements while actively driving: 12 Badges chip, Day/Night toggle, Help (H), Telemetry (F3)
+        const badgesCountText = await page.locator('.js-hud-badges-count').textContent()
+        assert.equal(badgesCountText?.trim(), '0 / 12', 'Badges counter must initialize at 0 / 12')
+        const threeBadgeCount = await page.evaluate(() => window.game.gameHUD?.badgeItems?.length || 0)
+        assert.equal(threeBadgeCount, 12, '12 3D Tech Badge collectibles must spawn in scene')
+
+        await page.locator('.js-hud-daynight-btn').click()
+        await page.waitForTimeout(250)
+        const nightOverrideActive = await page.evaluate(() => Boolean(window.game.dayCycles?.override?.progress !== null))
+        assert.equal(nightOverrideActive, true, 'Day/Night HUD toggle must activate DayCycles override')
+
+        await page.keyboard.press('h')
+        await page.waitForFunction(() => document.querySelector('.js-hud-help')?.classList.contains('is-visible'))
+        await page.keyboard.press('h')
+        await page.waitForFunction(() => !document.querySelector('.js-hud-help')?.classList.contains('is-visible'))
+
+        await page.keyboard.press('F3')
+        await page.waitForFunction(() => document.querySelector('.js-hud-telemetry')?.classList.contains('is-visible'))
+        await page.keyboard.press('F3')
+        await page.waitForFunction(() => !document.querySelector('.js-hud-telemetry')?.classList.contains('is-visible'))
+
         // Test live driving (forward, steering, handbrake drift Space, hydraulics jump KeyJ, reverse KeyS) in both camera modes
         const drivingStats = []
         for(const entry of modeEntries)
         {
             const modeId = entry.id
             await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click({ force: true })
-            await page.waitForTimeout(400)
+            await page.waitForTimeout(350)
 
             const startState = await page.evaluate(() =>
             {
@@ -285,10 +306,18 @@ async function runDesktopAndMobileChecks()
             })
 
             await page.keyboard.down('KeyW')
-            await page.waitForTimeout(450)
+            await page.waitForFunction(
+                (s) =>
+                {
+                    const pv = window.game.physicalVehicle
+                    return Math.hypot(pv.position.x - s.vx, pv.position.z - s.vz) > 0.7
+                },
+                startState,
+                { timeout: 3500 }
+            )
             await page.keyboard.down('KeyA')
             await page.keyboard.down('Space') // Handbrake drift
-            await page.waitForTimeout(320)
+            await page.waitForTimeout(280)
             await page.keyboard.up('Space')
             await page.keyboard.up('KeyA')
             await page.keyboard.up('KeyW')
@@ -314,10 +343,11 @@ async function runDesktopAndMobileChecks()
             await page.waitForTimeout(160)
             await page.keyboard.up('KeyJ')
             await page.keyboard.down('KeyS')
-            await page.waitForTimeout(340)
+            await page.waitForTimeout(260)
             await page.keyboard.up('KeyS')
-            await page.keyboard.press('KeyB')
-            await page.waitForTimeout(250)
+            await page.keyboard.down('KeyB')
+            await page.waitForTimeout(450)
+            await page.keyboard.up('KeyB')
 
             const distMoved = Math.hypot(midState.vx - startState.vx, midState.vz - startState.vz)
             assert.equal(midState.nan, false, `Camera coordinates must stay valid in mode ${modeId}`)
@@ -334,9 +364,14 @@ async function runDesktopAndMobileChecks()
         }
         console.log('2-mode driving telemetry:', drivingStats)
 
-        // Test respawn / recovery (R key)
+        // Test respawn / recovery (R key) & Pause overlay (Escape)
         await page.keyboard.press('r')
         await page.waitForTimeout(550)
+
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => document.querySelector('.js-hud-pause')?.classList.contains('is-visible'))
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => !document.querySelector('.js-hud-pause')?.classList.contains('is-visible'))
 
         // Check HUD trigger & classic-nav layout
         const layoutCheck = await page.evaluate(() =>
@@ -451,7 +486,8 @@ async function runDesktopAndMobileChecks()
         await secondExpToggle.click({ force: true })
         assert.equal(await secondExpToggle.getAttribute('aria-expanded'), 'true', 'Experience accordion item must expand cleanly')
         assert.ok(await page.locator('#accessible-portfolio #reader-highlights article, #accessible-portfolio #reader-highlights .portfolio-card').count() >= 4, 'Highlights section must render cards')
-        assert.ok(await page.locator('#accessible-portfolio #reader-certifications .certification-ready-card, #accessible-portfolio #reader-certifications .portfolio-card').count() >= 1, 'Certifications ready state must render')
+        assert.equal(await page.locator('#accessible-portfolio #reader-certifications').count(), 0, 'Empty certifications section must remain omitted on main reader view')
+        assert.equal(await page.locator('.js-classic-nav-btn[data-tab="achievements"]').isHidden(), true, 'Achievements nav item must stay hidden when no credentials exist')
 
         // Copy Email check
         await page.locator('#accessible-portfolio .js-copy-email').first().click({ force: true })
@@ -466,7 +502,7 @@ async function runDesktopAndMobileChecks()
         const caseStudyHeading = await page.locator('.case-study-title').textContent()
         assert.ok(caseStudyHeading && caseStudyHeading.trim().length > 2, 'Dedicated /projects/:slug page must render title')
         const caseStudyBodyText = await page.locator('.case-study-page').textContent()
-        assert.ok(caseStudyBodyText.includes('Problem Solved') && caseStudyBodyText.includes('Lessons Learned') && caseStudyBodyText.includes('Related Projects'), 'Case study must render full sections')
+        assert.ok((caseStudyBodyText.includes('Problem Being Solved') || caseStudyBodyText.includes('The Problem')) && caseStudyBodyText.includes('Lessons Learned') && caseStudyBodyText.includes('Related Projects'), 'Case study must render full sections')
 
         // Open lightbox on case study gallery
         if(await page.locator('.js-open-lightbox').count() > 0)
@@ -476,10 +512,32 @@ async function runDesktopAndMobileChecks()
             await page.locator('.js-close-lightbox').click({ force: true })
         }
 
-        // Navigate back to Projects & test /admin sign-in card
+        // Navigate back to Projects, test Command Palette (Ctrl+K), Daylight/Dark theme toggle, /resume, & Footer /admin route
         await page.locator('.js-back-projects').first().click({ force: true })
         await page.waitForFunction(() => window.location.pathname === '/projects')
-        await page.locator('.js-classic-admin-btn').click({ force: true })
+
+        // Command Palette check
+        await page.locator('.js-cmd-palette-btn').click({ force: true })
+        await page.waitForSelector('.js-cmd-input')
+        await page.locator('.js-cmd-input').fill('Resume')
+        assert.ok(await page.locator('.js-cmd-item').count() >= 1, 'Command Palette must filter matching routes')
+        await page.locator('.js-cmd-close').click({ force: true })
+
+        // Daylight / Dark Reader theme toggle check
+        const lightBefore = await page.evaluate(() => document.documentElement.classList.contains('is-reader-light'))
+        await page.locator('.js-theme-toggle-btn').click({ force: true })
+        const lightAfter = await page.evaluate(() => document.documentElement.classList.contains('is-reader-light'))
+        assert.notEqual(lightAfter, lightBefore, 'Theme toggle must switch is-reader-light state')
+        await page.locator('.js-theme-toggle-btn').click({ force: true })
+
+        // Verify /resume route
+        await page.evaluate(() => window.game.portfolioUI.navigateToRoute('/resume'))
+        await page.waitForFunction(() => window.location.pathname === '/resume')
+        assert.ok((await page.locator('#accessible-portfolio').textContent()).includes('Sanjaya'), '/resume must render portfolio CV details')
+
+        // Top nav Admin button must be hidden when unauthenticated, while footer /admin link navigates cleanly
+        assert.equal(await page.locator('.js-classic-admin-btn').isHidden(), true, 'Top-bar Admin button must remain hidden before auth')
+        await page.locator('#accessible-portfolio .reader-footer a[data-route="/admin"]').click({ force: true })
         await page.waitForFunction(() => window.location.pathname === '/admin')
         await page.waitForSelector('#admin-cms-root')
 
@@ -488,9 +546,25 @@ async function runDesktopAndMobileChecks()
         await page.waitForSelector('.not-found-section')
         assert.ok((await page.locator('.not-found-section').textContent()).includes('Page Not Found'), 'Invalid project slug must show clean 404 view')
 
-        // Return to Classic Home & toggle back to 3D World
+        // Stress test: 10 repeated Classic <-> 3D transitions without console/page errors
+        for(let cycle = 0; cycle < 10; cycle++)
+        {
+            await page.locator('.js-reader-toggle').click({ force: true })
+            await page.waitForTimeout(40)
+        }
+        // End back in Classic Reader and click Explore 3D World one final time
+        if(!await page.evaluate(() => document.documentElement.classList.contains('is-portfolio-reader')))
+            await page.locator('.js-reader-toggle').click({ force: true })
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => !document.documentElement.classList.contains('is-portfolio-reader'))
+
+        // Verify clean engine teardown via game.destroy()
+        const destroyedCleanly = await page.evaluate(() =>
+        {
+            window.game.destroy()
+            return Boolean(window.__SANJAYA_GAME_INSTANCE__ === null && !document.documentElement.classList.contains('is-started'))
+        })
+        assert.equal(destroyedCleanly, true, 'Game.destroy() must cleanly release singleton and state classes')
 
         assert.equal(failedAssetRequests.length, 0, `Unexpected HTTP >= 400 responses: ${failedAssetRequests.join(' | ')}`)
         assert.equal(pageErrors.length, 0, `Unexpected desktop pageerrors: ${pageErrors.join(' | ')}`)
@@ -556,6 +630,12 @@ async function runDesktopAndMobileChecks()
         await mobilePage.waitForFunction(() => document.querySelector('.js-menu')?.classList.contains('is-displayed'))
         assert.equal(await mobilePage.locator('.js-portfolio-projects article.portfolio-card').count(), 11)
         assert.equal(mobileErrors.length, 0, `Unexpected mobile pageerrors: ${mobileErrors.join(' | ')}`)
+
+        // Also check compact 375x812 mobile width for zero horizontal overflow
+        await mobilePage.setViewportSize({ width: 375, height: 812 })
+        await mobilePage.waitForTimeout(150)
+        const overflow375 = await mobilePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+        assert.equal(overflow375, false, '375x812 viewport must have zero horizontal overflow')
         await mobileCtx.close()
     }
     finally

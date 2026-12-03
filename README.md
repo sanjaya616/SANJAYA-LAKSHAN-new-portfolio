@@ -65,12 +65,20 @@ Strictly 2 switchable camera modes accessible via the top HUD camera buttons, ke
 ### Game Controls
 - **Drive / Steer**: `W A S D` or `Arrow Keys` (Desktop), On-screen virtual joystick / pedal buttons (Mobile), Left Stick / Triggers (Gamepad).
 - **Brake / Reverse**: `S` / `Down Arrow` / `B` / `Ctrl` (Hold to stop and reverse).
-- **Handbrake & Drift**: `Spacebar` / `Gamepad R1` (Initiates controlled rear slide with smoke particles).
-- **Boost**: `Shift` / `Gamepad Circle` (Nitro burst).
+- **Handbrake & Drift**: `Spacebar` / `Gamepad R1` (Controlled rear slide with drift multiplier, smoke particles & nitro charge).
+- **Boost / Nitro**: `Shift` / `Gamepad Circle` (Consumes regenerative nitro gauge).
 - **Jump / Hydraulics**: `J` / `Num 5` / `Gamepad Triangle` (Hydraulic hop).
-- **Reset Vehicle / Unstuck**: `R` key, HUD `RESET [R]` button, or Touch `RESPAWN` / `Unstuck` button.
-- **Toggle Camera Mode**: `C` key, HUD `CHASE` / `FIRST PERSON` buttons, or Gamepad `R3`.
-- **Toggle Classic Site**: Click `Classic Site` in the top bar anytime.
+- **Look Behind**: `Hold Q` (Rear view in both Chase and First Person).
+- **Honk Horn**: `G` / `Gamepad L3`.
+- **Reset Vehicle / Unstuck**: `R` key, HUD `RESET [R]` button, Unstuck banner, or Touch `RESPAWN` button.
+- **Toggle Camera Mode**: `C` key, HUD `CHASE` / `FIRST PERSON` buttons, Touch `CAM` button, or Gamepad `R3`.
+- **World Map & Quick-Jump**: `M` key or Map icon (supports clickable zone teleportation).
+- **3D HUD Overlays & Atmosphere**:
+  - `H`: Open Controls Cheat-Sheet overlay.
+  - `Esc`: Open Pause Menu overlay (Resume, Respawn, Day/Night toggle, Controls, Mute, Classic Site, Portfolio Drawer).
+  - `F3`: Toggle Vehicle Telemetry overlay (FPS, Speed, Steer, Front/Rear Slip, Drift Angle, Nitro, Pos, Badges).
+  - **12 Floating Tech Badges**: Collectible 3D tech emblems scattered near world landmarks (`localStorage` persisted).
+- **Toggle Classic Site / Search**: Click `Classic Site` in the top navigation bar or press `Ctrl+K` / `Cmd+K` for Command Palette search anytime.
 
 ---
 
@@ -111,8 +119,9 @@ npm run typecheck
 # 2. Lint JS modules and Stylus stylesheets
 npm run lint
 
-# 3. Run unit tests and asset verification
+# 3. Run data, schema, and vehicle dynamics unit tests
 npm test
+node --test scripts/portfolio-rules.test.mjs
 
 # 4. Build optimized production bundle into dist/
 npm run build
@@ -132,36 +141,34 @@ Configure these in `.env` (refer to `.env.example`):
 | `PORT` | HTTP server port | `3000` |
 | `HOST` | Bind host address | `0.0.0.0` |
 | `NODE_ENV` | Environment (`development` or `production`) | `development` |
-| `SQL_HOST` | Cloud SQL / Postgres host (leave empty for verified fallback) | `""` |
-| `SQL_USER` | Cloud SQL database username | `postgres` |
-| `SQL_PASSWORD` | Cloud SQL database password | `""` |
-| `SQL_DATABASE` | PostgreSQL database name | `postgres` |
+| `SQL_HOST` | Cloud SQL / Postgres host (leave empty for verified static fallback) | `""` |
 | `SQL_PORT` | PostgreSQL port | `5432` |
-| `DATABASE_URL` | Complete connection string (alternative to SQL_* vars) | `""` |
+| `SQL_DB_NAME` | PostgreSQL database name | `""` |
+| `SQL_USER` | Cloud SQL database username | `""` |
+| `SQL_PASSWORD` | Cloud SQL database password | `""` |
 | `FIREBASE_PROJECT_ID` | Firebase project ID for Admin Auth | `""` |
 | `FIREBASE_CLIENT_EMAIL` | Service account client email | `""` |
 | `FIREBASE_PRIVATE_KEY` | Service account private key (PEM formatted) | `""` |
-| `FIREBASE_WEB_API_KEY` | Client-side Firebase API key | `""` |
-| `FIREBASE_AUTH_DOMAIN` | Firebase Auth domain | `""` |
-| `ADMIN_ALLOWED_EMAILS` | Comma-separated admin email allowlist | `gunasirigesanjayalakshan@gmail.com,sanjayalasnan327@gmail.com` |
+| `FIREBASE_STORAGE_BUCKET` | Firebase storage bucket name (optional) | `""` |
+| `ADMIN_ALLOWED_EMAILS` | Strict comma-separated admin email allowlist (no hardcoded defaults) | `""` |
+| `ENABLE_DEV_AUTH` | Explicit local dev-only auth flag | `false` |
 
-*Note: If Cloud SQL is unconfigured or temporarily offline, the server automatically serves the verified static dataset and queues contact submissions in memory without crashing.*
+*Note: If Cloud SQL is unconfigured or temporarily offline, the server automatically serves the verified static dataset without crashing.*
 
 ---
 
 ## Admin Account & Auth Setup
 
-1. **Accessing the CMS**: Navigate to `/admin` or click **Admin** in the top navigation.
+1. **Accessing the CMS**: Navigate to `/admin` directly or via the footer **Admin CMS** link (top-bar **Admin** button appears automatically after verified admin sign-in).
 2. **Authentication Flow**:
    - Client uses Firebase Google Sign-In (`sources/services/firebaseClient.js`).
    - ID tokens are passed as `Authorization: Bearer <token>` to `/api/admin/*`.
-   - `src/middleware/auth.ts` verifies the token against the Firebase Admin SDK and validates that `decodedToken.email` is present in `ADMIN_ALLOWED_EMAILS`.
-   - In local development mode without Firebase credentials, a secure local session toggle is provided for testing authorized operations.
+   - `src/middleware/auth.ts` verifies the token against the Firebase Admin SDK and strictly requires `decodedToken.email` to match `ADMIN_ALLOWED_EMAILS` (failing closed if unset).
 3. **CMS Capabilities**:
    - **Site Profile**: Update bio, roles, avatar, location, phone, and upload PDF resumes.
    - **Projects**: Create, edit, publish/unpublish, reorder, assign tags, and set cover images.
-   - **Media Library**: Upload and manage project screenshots (`image/png`, `image/jpeg`, `image/webp`).
-   - **Contact Messages**: Read and mark status on client inquiries stored in Postgres.
+   - **Media Library**: Upload, optimize (`sharp`), and manage project screenshots (`image/png`, `image/jpeg`, `image/webp`).
+   - **Contact Messages**: Read and manage status on client inquiries stored in Cloud SQL Postgres.
    - **Audit Logs**: Automatic logging of administrative modifications.
 
 ---

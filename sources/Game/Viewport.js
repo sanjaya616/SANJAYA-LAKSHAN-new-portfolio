@@ -43,22 +43,34 @@ export class Viewport
     setResize()
     {
         const throttleDuration = 400
-        let throttleTimeout = null
-        addEventListener('resize', () =>
+        this._throttleTimeout = null
+        this._onResize = () =>
         {
             this.measure()
             this.events.trigger('change')
 
-            if(throttleTimeout)
+            if(this._throttleTimeout)
             {
-                clearTimeout(throttleTimeout)
+                clearTimeout(this._throttleTimeout)
             }
 
-            throttleTimeout = setTimeout(() =>
+            this._throttleTimeout = setTimeout(() =>
             {
-                throttleTimeout = null
+                this._throttleTimeout = null
                 this.events.trigger('throttleChange')
             }, throttleDuration)
-        })
+        }
+        window.addEventListener('resize', this._onResize)
+    }
+
+    destroy()
+    {
+        if(this._throttleTimeout)
+        {
+            clearTimeout(this._throttleTimeout)
+            this._throttleTimeout = null
+        }
+        if(this._onResize)
+            window.removeEventListener('resize', this._onResize)
     }
 }

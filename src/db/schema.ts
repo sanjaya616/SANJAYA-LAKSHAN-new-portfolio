@@ -34,7 +34,14 @@ export const siteProfile = pgTable('site_profile', {
   experienceRole: varchar('experience_role', { length: 255 }).notNull(),
   experienceNote: varchar('experience_note', { length: 255 }).notNull(),
   languages: jsonb('languages').$type<string[]>().notNull().default([]),
+  interests: jsonb('interests').$type<string[]>().notNull().default([]),
+  hobbies: jsonb('hobbies').$type<string[]>().notNull().default([]),
   introduction: jsonb('introduction').$type<string[]>().notNull().default([]),
+  gameAboutText: text('game_about_text'),
+  photoWall: jsonb('photo_wall')
+    .$type<Array<{ url: string; caption?: string; alt?: string }>>()
+    .notNull()
+    .default([]),
   email: varchar('email', { length: 255 }).notNull(),
   phone: varchar('phone', { length: 80 }).notNull(),
   githubUrl: text('github_url').notNull(),
@@ -53,6 +60,7 @@ export const siteProfile = pgTable('site_profile', {
     .notNull()
     .default([]),
   highlights: jsonb('highlights').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  achievements: jsonb('achievements').$type<Array<Record<string, unknown>>>().notNull().default([]),
   certifications: jsonb('certifications')
     .$type<Array<Record<string, unknown>>>()
     .notNull()
@@ -70,7 +78,8 @@ export const siteProfile = pgTable('site_profile', {
       journey: true,
       experience: true,
       highlights: true,
-      certifications: true,
+      achievements: false,
+      certifications: false,
       services: true,
       contact: true,
       world3d: true,
@@ -81,6 +90,7 @@ export const siteProfile = pgTable('site_profile', {
 export const projects = pgTable('projects', {
   id: serial('id').primaryKey(),
   slug: varchar('slug', { length: 180 }).notNull().unique(),
+  projectNumber: varchar('project_number', { length: 16 }),
   title: varchar('title', { length: 255 }).notNull(),
   titleSmall: jsonb('title_small').$type<string[]>().notNull().default([]),
   category: varchar('category', { length: 120 }).notNull(),
@@ -103,8 +113,14 @@ export const projects = pgTable('projects', {
   plannedFeatures: jsonb('planned_features').$type<string[]>().notNull().default([]),
   futureImprovements: jsonb('future_improvements').$type<string[]>().notNull().default([]),
   technologies: jsonb('technologies').$type<string[]>().notNull().default([]),
+  groupedStack: jsonb('grouped_stack').$type<Record<string, string[]>>().notNull().default({}),
   contribution: text('contribution'),
   architecture: text('architecture'),
+  challengePairs: jsonb('challenge_pairs')
+    .$type<Array<{ title: string; detail: string }>>()
+    .notNull()
+    .default([]),
+  processSteps: jsonb('process_steps').$type<string[]>().notNull().default([]),
   implementationDetails: text('implementation_details').notNull(),
   challenges: text('challenges'),
   solutions: text('solutions'),
@@ -114,11 +130,14 @@ export const projects = pgTable('projects', {
   repoUrl: text('repo_url'),
   docsUrl: text('docs_url'),
   videoUrl: text('video_url'),
+  caseStudyPdfUrl: text('case_study_pdf_url'),
   coverImageUrl: text('cover_image_url'),
+  billboardImageUrl: text('billboard_image_url'),
   coverImageAlt: varchar('cover_image_alt', { length: 255 }),
   attributesRole: varchar('attributes_role', { length: 120 }),
   attributesAt: varchar('attributes_at', { length: 120 }),
   attributesWith: jsonb('attributes_with').$type<string[]>().notNull().default([]),
+  versions: jsonb('versions').$type<Array<Record<string, unknown>>>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
@@ -130,6 +149,7 @@ export const mediaAssets = pgTable('media_assets', {
   mimeType: varchar('mime_type', { length: 120 }).notNull(),
   sizeBytes: integer('size_bytes').notNull(),
   url: text('url').notNull(),
+  variants: jsonb('variants').$type<Record<string, string>>().notNull().default({}),
   altText: varchar('alt_text', { length: 255 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })

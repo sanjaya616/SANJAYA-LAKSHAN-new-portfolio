@@ -84,13 +84,79 @@ export class ProjectsArea extends Area
     {
         if(!project)
             return []
+        const list = []
+        if(project.billboardImageUrl)
+            list.push(project.billboardImageUrl)
         if(Array.isArray(project.media) && project.media.length)
-            return project.media.map(m => m.imageUrl).filter(Boolean)
-        if(Array.isArray(project.images) && project.images.length)
-            return project.images.map(name => (name.startsWith('/') ? name : `/projects/images/${name}`))
-        if(project.coverImageUrl)
-            return [ project.coverImageUrl ]
-        return [ '/projects/images/pms-pos-1.png' ]
+        {
+            for(const m of project.media)
+            {
+                if(m?.imageUrl && !list.includes(m.imageUrl))
+                    list.push(m.imageUrl)
+            }
+        }
+        else if(Array.isArray(project.images) && project.images.length)
+        {
+            for(const name of project.images)
+            {
+                const path = name.startsWith('/') ? name : `/projects/images/${name}`
+                if(!list.includes(path))
+                    list.push(path)
+            }
+        }
+        if(!list.length && project.coverImageUrl)
+            list.push(project.coverImageUrl)
+        if(!list.length)
+            list.push(`generated:${project.slug || project.id || 'project'}`)
+        return list
+    }
+
+    createFallbackProjectTexture(title = 'Software Project', category = 'Engineering')
+    {
+        const canvas = document.createElement('canvas')
+        canvas.width = 960
+        canvas.height = 540
+        const ctx = canvas.getContext('2d')
+
+        ctx.fillStyle = '#1D1C24'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+        // Subtle engineering grid
+        ctx.strokeStyle = 'rgba(255, 249, 240, 0.06)'
+        ctx.lineWidth = 1
+        for(let x = 0; x < canvas.width; x += 48)
+        {
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke()
+        }
+        for(let y = 0; y < canvas.height; y += 48)
+        {
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke()
+        }
+
+        ctx.strokeStyle = '#EC6D2C'
+        ctx.lineWidth = 6
+        ctx.strokeRect(28, 28, canvas.width - 56, canvas.height - 56)
+
+        ctx.fillStyle = '#58D5C9'
+        ctx.font = '700 24px Nunito, sans-serif'
+        ctx.fillText(String(category).toUpperCase(), 64, 110)
+
+        ctx.fillStyle = '#FFF9F0'
+        ctx.font = '900 54px Nunito, sans-serif'
+        ctx.fillText(String(title).slice(0, 26), 64, 195)
+
+        ctx.fillStyle = '#B8B2C2'
+        ctx.font = '700 26px Nunito, sans-serif'
+        ctx.fillText('SANJAYA LAKSHAN  •  PROJECT CASE STUDY', 64, 456)
+
+        const tex = new THREE.CanvasTexture(canvas)
+        tex.colorSpace = THREE.SRGBColorSpace
+        tex.flipY = false
+        tex.magFilter = THREE.LinearFilter
+        tex.minFilter = THREE.LinearFilter
+        tex.generateMipmaps = false
+        tex.needsUpdate = true
+        return tex
     }
 
     setSounds()
@@ -506,7 +572,9 @@ export class ProjectsArea extends Area
         // Get resource and load
         this.images.getResourceAndLoad = (key) =>
         {
-            const path = key.startsWith('/') ? key : `/projects/images/${key}`
+            const path = key.startsWith('/') || key.startsWith('http') || key.startsWith('generated:')
+                ? key
+                : `/projects/images/${key}`
             
             // Try to retrieve resource
             let resource = this.images.resources.get(key)
@@ -516,6 +584,16 @@ export class ProjectsArea extends Area
             {
                 resource = {}
                 resource.loaded = false
+                this.images.resources.set(key, resource)
+
+                const proj = this.navigation.current
+                if(key.startsWith('generated:'))
+                {
+                    resource.texture = this.createFallbackProjectTexture(proj?.title, proj?.category)
+                    resource.loaded = true
+                    this.images.loadEnded(key)
+                    return resource
+                }
 
                 const loaderType = path.endsWith('.ktx') ? 'textureKtx' : 'texture'
                 const loader = this.game.resourcesLoader.getLoader(loaderType)
@@ -535,13 +613,16 @@ export class ProjectsArea extends Area
                         resource.loaded = true
                         
                         this.images.loadEnded(key)
+                    },
+                    undefined,
+                    () =>
+                    {
+                        resource.texture = this.createFallbackProjectTexture(proj?.title, proj?.category)
+                        resource.loaded = true
+                        this.images.loadEnded(key)
                     }
                 )
-
-                // Save
-                this.images.resources.set(key, resource)
             }
-
 
             return resource
         }

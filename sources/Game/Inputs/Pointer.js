@@ -28,7 +28,7 @@ export class Pointer
             distanceDelta: 0
         }
 
-        this.element.addEventListener('mousemove', (_event) =>
+        this._onMouseMove = (_event) =>
         {
             _event.preventDefault()
 
@@ -36,9 +36,10 @@ export class Pointer
             
             this.upcoming.x = _event.clientX
             this.upcoming.y = _event.clientY
-        })
+        }
+        this.element.addEventListener('mousemove', this._onMouseMove)
 
-        this.element.addEventListener('mousedown', (_event) =>
+        this._onMouseDown = (_event) =>
         {
             _event.preventDefault()
 
@@ -50,23 +51,22 @@ export class Pointer
             this.current.y = _event.clientY
             this.upcoming.x = _event.clientX
             this.upcoming.y = _event.clientY
-        })
+        }
+        this.element.addEventListener('mousedown', this._onMouseDown)
 
-        addEventListener('mouseup', (_event) =>
+        this._onMouseUp = (_event) =>
         {
-            _event.preventDefault()
-
             this.upcomingDown = false
-        })
+        }
+        window.addEventListener('mouseup', this._onMouseUp)
 
-        this.element.addEventListener('touchmove', (_event) =>
+        this._onTouchMove = (_event) =>
         {
-            // _event.preventDefault()
-
             this.mode = Pointer.MODE_TOUCH
             this.upcomingTouches = [ ..._event.touches ]
+            if(!this.upcomingTouches.length)
+                return
             
-            // Calculate average
             let x = 0
             let y = 0
 
@@ -80,17 +80,17 @@ export class Pointer
 
             this.upcoming.x = x
             this.upcoming.y = y
-        }, { passive: true })
+        }
+        this.element.addEventListener('touchmove', this._onTouchMove, { passive: true })
 
-        this.element.addEventListener('touchstart', (_event) =>
+        this._onTouchStart = (_event) =>
         {
-            // _event.preventDefault()
-
             this.mode = Pointer.MODE_TOUCH
             this.upcomingDown = true
             this.upcomingTouches = [ ..._event.touches ]
+            if(!this.upcomingTouches.length)
+                return
 
-            // Calculate average
             let x = 0
             let y = 0
 
@@ -106,22 +106,37 @@ export class Pointer
             this.current.y = y
             this.upcoming.x = x
             this.upcoming.y = y
-        }, { passive: true })
+        }
+        this.element.addEventListener('touchstart', this._onTouchStart, { passive: true })
 
-        this.element.addEventListener('touchend', (_event) =>
+        this._onTouchEnd = (_event) =>
         {
-            _event.preventDefault()
+            if(_event.cancelable)
+                _event.preventDefault()
 
             this.upcomingTouches = [ ..._event.touches ]
 
             if(this.upcomingTouches.length === 0 || this.upcomingTouches.length === 1)
                 this.upcomingDown = false
-        })
+        }
+        this.element.addEventListener('touchend', this._onTouchEnd)
 
-        this.element.addEventListener('contextmenu', (_event) =>
+        this._onContextMenu = (_event) =>
         {
             _event.preventDefault()
-        })
+        }
+        this.element.addEventListener('contextmenu', this._onContextMenu)
+    }
+
+    destroy()
+    {
+        this.element.removeEventListener('mousemove', this._onMouseMove)
+        this.element.removeEventListener('mousedown', this._onMouseDown)
+        window.removeEventListener('mouseup', this._onMouseUp)
+        this.element.removeEventListener('touchmove', this._onTouchMove)
+        this.element.removeEventListener('touchstart', this._onTouchStart)
+        this.element.removeEventListener('touchend', this._onTouchEnd)
+        this.element.removeEventListener('contextmenu', this._onContextMenu)
     }
 
     update()

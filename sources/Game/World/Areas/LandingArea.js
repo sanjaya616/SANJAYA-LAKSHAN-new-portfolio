@@ -5,6 +5,7 @@ import { InteractivePoints } from '../../InteractivePoints.js'
 import { Area } from './Area.js'
 import gsap from 'gsap'
 import { MeshDefaultMaterial } from '../../Materials/MeshDefaultMaterial.js'
+import { portfolioStore } from '../../../services/portfolioStore.js'
 
 export class LandingArea extends Area
 {
@@ -13,9 +14,13 @@ export class LandingArea extends Area
         super(model)
 
         this.localTime = uniform(0)
+        this._letterTweens = []
+        this._aboutTextures = []
+        this._unsubscribePortfolio = null
 
         this.setLetters()
         this.setWorkspaceStation()
+        this.setAboutPhotoWall()
         this.setKiosk()
         this.setControls()
         this.setBonfire()
@@ -143,15 +148,21 @@ export class LandingArea extends Area
         }
 
         const geometry = new THREE.ExtrudeGeometry(shape, {
-            depth: 0.38,
+            depth: 0.40,
             bevelEnabled: true,
-            bevelThickness: 0.05,
-            bevelSize: 0.04,
-            bevelSegments: 3,
-            curveSegments: 12
+            bevelThickness: 0.06,
+            bevelSize: 0.045,
+            bevelSegments: 4,
+            curveSegments: 16
         })
         geometry.center()
         return geometry
+    }
+
+    skipLettersIntro()
+    {
+        for(const tween of this._letterTweens)
+            tween.progress(1)
     }
 
     setLetters()
@@ -166,7 +177,7 @@ export class LandingArea extends Area
             ? sortedRefs[sortedRefs.length - 1].position.clone()
             : new THREE.Vector3(49.70, 0.745, 38.97)
 
-        // Remove original author's block letters cleanly
+        // Remove upstream block letters cleanly
         for(const reference of references)
         {
             if(reference.userData?.object)
@@ -174,16 +185,48 @@ export class LandingArea extends Area
         }
 
         const dir = new THREE.Vector3().subVectors(endPos, startPos)
+        const centerPos = new THREE.Vector3().addVectors(startPos, endPos).multiplyScalar(0.5)
+        const rowLength = Math.max(8, dir.length() + 2.2)
         const yaw = Math.atan2(-dir.z, dir.x)
         const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
         const normal = new THREE.Vector3(-dir.z, 0, dir.x).normalize()
 
-        const paletteHex = ['#ff8039', '#f7f2eb', '#7f5af0', '#f7f2eb', '#ff8039', '#58d5c9', '#f7f2eb']
+        // Architectural slate plinth anchoring the two-row 3D name monument cleanly
+        const plinthGroup = new THREE.Group()
+        const plinthMat = new MeshDefaultMaterial({ colorNode: color('#24202e') })
+        const plinthMesh = new THREE.Mesh(new THREE.BoxGeometry(rowLength, 0.08, 3.1), plinthMat)
+        plinthMesh.position.y = 0.04
+        plinthGroup.add(plinthMesh)
+
+        this.game.objects.add(
+            {
+                model: plinthGroup,
+                updateMaterials: false,
+                castShadow: false,
+                receiveShadow: true,
+                parent: this.game.scene
+            },
+            {
+                type: 'fixed',
+                position: new THREE.Vector3(centerPos.x, 0, centerPos.z),
+                rotation,
+                friction: 0.75,
+                restitution: 0.05,
+                colliders: [
+                    { shape: 'cuboid', parameters: [ rowLength * 0.5, 0.04, 1.55 ], position: { x: 0, y: 0.04, z: 0 }, category: 'floor' }
+                ]
+            }
+        )
+
+        const paletteHex = ['#EC6D2C', '#FFF9F0', '#3E3A4D', '#FFF9F0', '#58D5C9', '#EC6D2C', '#FFF9F0']
         const materials = {}
         const rows = [
-            { word: 'SANJAYA', offset: 0.65 },
-            { word: 'LAKSHAN', offset: -0.65 }
+            { word: 'SANJAYA', offset: 0.68 },
+            { word: 'LAKSHAN', offset: -0.68 }
         ]
+
+        const reducedMotion = Boolean(this.game.quality?.reducedMotion)
+        let letterIndex = 0
 
         for(const { word, offset } of rows)
         {
@@ -193,7 +236,7 @@ export class LandingArea extends Area
                 const t = word.length > 1 ? i / (word.length - 1) : 0.5
                 const pos = new THREE.Vector3().lerpVectors(startPos, endPos, t)
                 pos.addScaledVector(normal, offset)
-                pos.y = Math.max(pos.y, 0.76)
+                pos.y = 0.82
 
                 const colorHex = paletteHex[(i + (offset < 0 ? 2 : 0)) % paletteHex.length]
                 if(!materials[colorHex])
@@ -207,9 +250,12 @@ export class LandingArea extends Area
                 const mesh = new THREE.Mesh(geometry, materials[colorHex])
                 mesh.name = offset > 0 ? `sanjayaLetter_${char}_${i}` : `sanjayaLetter_lakshan_${char}_${i}`
 
+                const wrapper = new THREE.Group()
+                wrapper.add(mesh)
+
                 const object = this.game.objects.add(
                     {
-                        model: mesh,
+                        model: wrapper,
                         updateMaterials: false,
                         castShadow: true,
                         receiveShadow: true,
@@ -219,15 +265,41 @@ export class LandingArea extends Area
                         type: 'dynamic',
                         position: pos,
                         rotation: rotation,
-                        mass: 0.22,
-                        friction: 0.65,
-                        restitution: 0.15,
+                        mass: 2.2,
+                        friction: 0.78,
+                        restitution: 0.08,
+                        linearDamping: 0.65,
+                        angularDamping: 0.80,
+                        ccd: true,
                         sleeping: true,
                         colliders: [
-                            { shape: 'cuboid', parameters: [ 0.44, 0.68, 0.24 ], category: 'object' }
+                            { shape: 'cuboid', parameters: [ 0.44, 0.70, 0.24 ], category: 'object' }
                         ]
                     }
                 )
+
+                // Staggered sculptural reveal (< 2.5s total) on child mesh so physics bodies remain jitter-free
+                if(!reducedMotion)
+                {
+                    const delay = Math.min(1.8, 0.12 + letterIndex * 0.11)
+                    mesh.position.y = 1.45
+                    mesh.scale.setScalar(0.01)
+                    const dropTween = gsap.to(mesh.position, {
+                        y: 0,
+                        duration: 0.72,
+                        delay,
+                        ease: 'bounce.out'
+                    })
+                    const scaleTween = gsap.to(mesh.scale, {
+                        x: 1,
+                        y: 1,
+                        z: 1,
+                        duration: 0.55,
+                        delay,
+                        ease: 'back.out(1.4)'
+                    })
+                    this._letterTweens.push(dropTween, scaleTween)
+                }
 
                 if(object.physical?.colliders[0])
                 {
@@ -238,6 +310,8 @@ export class LandingArea extends Area
                         this.game.audio.groups.get('hitBrick').playRandomNext(force, position)
                     }
                 }
+
+                letterIndex++
             }
         }
     }
@@ -508,6 +582,207 @@ export class LandingArea extends Area
                 interactivePoint.show()
             })
         }
+    }
+
+    setAboutPhotoWall()
+    {
+        const wallPos = new THREE.Vector3(38.8, 0, 31.2)
+        const wallRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.18)
+
+        const wallGroup = new THREE.Group()
+        wallGroup.name = 'sanjayaAboutPhotoWall'
+
+        const frameMat = new MeshDefaultMaterial({ colorNode: color('#252033') })
+        const trimMat = new MeshDefaultMaterial({ colorNode: color('#EC6D2C') })
+
+        // Back wall board & base plinth
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.18, 0.72), frameMat)
+        plinth.position.y = 0.09
+        wallGroup.add(plinth)
+
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.85, 0.22), frameMat)
+        panel.position.y = 1.60
+        wallGroup.add(panel)
+
+        const topTrim = new THREE.Mesh(new THREE.BoxGeometry(6.58, 0.08, 0.26), trimMat)
+        topTrim.position.y = 3.04
+        wallGroup.add(topTrim)
+
+        // Bio Canvas Plaque
+        const bioCanvas = document.createElement('canvas')
+        bioCanvas.width = 1024
+        bioCanvas.height = 512
+        const bioCtx = bioCanvas.getContext('2d')
+        const bioTexture = new THREE.CanvasTexture(bioCanvas)
+        bioTexture.colorSpace = THREE.SRGBColorSpace
+        this._aboutTextures.push(bioTexture)
+
+        const drawBio = () =>
+        {
+            const p = portfolioStore.profile || {}
+            bioCtx.fillStyle = '#1D1C24'
+            bioCtx.fillRect(0, 0, 1024, 512)
+            bioCtx.strokeStyle = '#EC6D2C'
+            bioCtx.lineWidth = 8
+            bioCtx.strokeRect(18, 18, 988, 476)
+
+            bioCtx.fillStyle = '#EC6D2C'
+            bioCtx.font = '700 24px Nunito, sans-serif'
+            bioCtx.fillText('ABOUT DISTRICT  •  ANURADHAPURA, SRI LANKA', 52, 72)
+
+            bioCtx.fillStyle = '#FFF9F0'
+            bioCtx.font = '900 54px Nunito, sans-serif'
+            bioCtx.fillText(p.displayName || 'SANJAYA LAKSHAN', 52, 138)
+
+            bioCtx.fillStyle = '#58D5C9'
+            bioCtx.font = '700 26px Nunito, sans-serif'
+            bioCtx.fillText(p.educationLabel || 'Software Engineering at NIBM (2024 – Present)', 52, 186)
+
+            const summary = p.gameAboutText || p.introduction?.[1] || 'Building practical web apps, mobile tools, databases, and creative 3D systems.'
+            bioCtx.fillStyle = '#E8E3DC'
+            bioCtx.font = '400 24px Nunito, sans-serif'
+            const words = String(summary).split(/\s+/)
+            let line = ''
+            let y = 248
+            for(const word of words)
+            {
+                const test = line ? `${line} ${word}` : word
+                if(bioCtx.measureText(test).width > 910)
+                {
+                    bioCtx.fillText(line, 52, y)
+                    line = word
+                    y += 34
+                    if(y > 410)
+                        break
+                }
+                else
+                {
+                    line = test
+                }
+            }
+            if(line && y <= 410)
+                bioCtx.fillText(line, 52, y)
+
+            bioCtx.fillStyle = '#B8B2C2'
+            bioCtx.font = '700 22px Nunito, sans-serif'
+            bioCtx.fillText(`GitHub: github.com/sanjaya616   •   11 Verified Builds`, 52, 458)
+            bioTexture.needsUpdate = true
+        }
+        drawBio()
+
+        const bioMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(3.45, 1.75),
+            new THREE.MeshBasicMaterial({ map: bioTexture })
+        )
+        bioMesh.position.set(-1.32, 1.66, 0.12)
+        wallGroup.add(bioMesh)
+
+        // Photo Wall Frames (Portrait / PhotoWall items with monogram fallback)
+        const photoFrameGroup = new THREE.Group()
+        wallGroup.add(photoFrameGroup)
+
+        const renderPhotoSlot = (slotIdx, item, x, y, w, h) =>
+        {
+            const canvas = document.createElement('canvas')
+            canvas.width = 384
+            canvas.height = 384
+            const ctx = canvas.getContext('2d')
+            const tex = new THREE.CanvasTexture(canvas)
+            tex.colorSpace = THREE.SRGBColorSpace
+            this._aboutTextures.push(tex)
+
+            const paintFallback = (caption) =>
+            {
+                ctx.fillStyle = '#252035'
+                ctx.fillRect(0, 0, 384, 384)
+                ctx.strokeStyle = '#58D5C9'
+                ctx.lineWidth = 8
+                ctx.strokeRect(14, 14, 356, 356)
+                ctx.fillStyle = '#FFF9F0'
+                ctx.font = '900 84px Nunito, sans-serif'
+                ctx.textAlign = 'center'
+                ctx.fillText(slotIdx === 0 ? 'SL' : `0${slotIdx + 1}`, 192, 190)
+                ctx.fillStyle = '#EC6D2C'
+                ctx.font = '700 22px Nunito, sans-serif'
+                ctx.fillText(caption.slice(0, 26), 192, 260)
+                tex.needsUpdate = true
+            }
+
+            paintFallback(item?.caption || (slotIdx === 0 ? 'Sanjaya Lakshan' : 'Workshop Moment'))
+
+            if(item?.imageUrl)
+            {
+                const img = new Image()
+                img.crossOrigin = 'anonymous'
+                img.onload = () =>
+                {
+                    ctx.drawImage(img, 0, 0, 384, 384)
+                    if(item.caption)
+                    {
+                        ctx.fillStyle = 'rgba(20, 19, 26, 0.78)'
+                        ctx.fillRect(0, 326, 384, 58)
+                        ctx.fillStyle = '#FFF9F0'
+                        ctx.font = '700 20px Nunito, sans-serif'
+                        ctx.textAlign = 'center'
+                        ctx.fillText(String(item.caption).slice(0, 32), 192, 362)
+                    }
+                    tex.needsUpdate = true
+                }
+                img.src = item.imageUrl
+            }
+
+            const frameMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(w, h),
+                new THREE.MeshBasicMaterial({ map: tex })
+            )
+            frameMesh.position.set(x, y, 0.125)
+            photoFrameGroup.add(frameMesh)
+        }
+
+        const rebuildPhotoWall = () =>
+        {
+            while(photoFrameGroup.children.length)
+                photoFrameGroup.remove(photoFrameGroup.children[0])
+            const profile = portfolioStore.profile || {}
+            const items = Array.isArray(profile.photoWall) && profile.photoWall.length
+                ? profile.photoWall.slice(0, 3)
+                : [
+                    { imageUrl: profile.profileImageUrl || null, caption: 'Sanjaya Lakshan' },
+                    { imageUrl: null, caption: 'NIBM Software Eng.' },
+                    { imageUrl: null, caption: 'Hardware & 3D Lab' }
+                ]
+            if(items[0])
+                renderPhotoSlot(0, items[0], 1.25, 2.02, 1.38, 1.15)
+            if(items[1])
+                renderPhotoSlot(1, items[1], 2.48, 2.02, 0.92, 1.15)
+            if(items[2])
+                renderPhotoSlot(2, items[2], 1.85, 0.96, 2.18, 0.78)
+        }
+        rebuildPhotoWall()
+
+        this._unsubscribePortfolio = portfolioStore.subscribe(() =>
+        {
+            drawBio()
+            rebuildPhotoWall()
+        })
+
+        this.game.objects.add(
+            {
+                model: wallGroup,
+                updateMaterials: false,
+                castShadow: true,
+                receiveShadow: true,
+                parent: this.game.scene
+            },
+            {
+                type: 'fixed',
+                position: wallPos,
+                rotation: wallRot,
+                colliders: [
+                    { shape: 'cuboid', position: new THREE.Vector3(0, 1.5, 0), parameters: [ 3.35, 1.5, 0.35 ], category: 'object' }
+                ]
+            }
+        )
     }
 
     setKiosk()

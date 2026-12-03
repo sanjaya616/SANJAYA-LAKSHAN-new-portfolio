@@ -21,7 +21,8 @@ const DEFAULT_VISIBILITY = {
   journey: true,
   experience: true,
   highlights: true,
-  certifications: true,
+  achievements: false,
+  certifications: false,
   services: true,
   contact: true,
   world3d: true,
@@ -53,7 +54,11 @@ async function runSeed(): Promise<void> {
       experienceRole: profileSeed.experience.role,
       experienceNote: profileSeed.experience.periodNote,
       languages: [...profileSeed.languages],
+      interests: [...(profileSeed.aboutDetails?.interests || [])],
+      hobbies: [...(profileSeed.hobbies || [])],
       introduction: [...profileSeed.introduction],
+      gameAboutText: profileSeed.introduction[0] || '',
+      photoWall: [],
       email: profileSeed.contact.email,
       phone: profileSeed.contact.phone,
       githubUrl: profileSeed.contact.github,
@@ -67,6 +72,7 @@ async function runSeed(): Promise<void> {
       aboutDetails: (profileSeed.aboutDetails || {}) as Record<string, unknown>,
       experienceEntries: [...(profileSeed.experienceEntries || [])] as Array<Record<string, unknown>>,
       highlights: [...(profileSeed.highlights || [])] as Array<Record<string, unknown>>,
+      achievements: [...(profileSeed.achievements || [])] as Array<Record<string, unknown>>,
       certifications: [...(profileSeed.certifications || [])] as Array<Record<string, unknown>>,
       seoTitle: 'Sanjaya Lakshan — Software Engineering Portfolio & 3D World',
       seoDescription:
@@ -82,6 +88,12 @@ async function runSeed(): Promise<void> {
       if (!Object.keys(aboutObj).length && profileSeed.aboutDetails) {
         updates.aboutDetails = profileSeed.aboutDetails
       }
+      if (!existingProfile.interests?.length && profileSeed.aboutDetails?.interests?.length) {
+        updates.interests = [...profileSeed.aboutDetails.interests]
+      }
+      if (!existingProfile.gameAboutText && profileSeed.introduction?.[0]) {
+        updates.gameAboutText = profileSeed.introduction[0]
+      }
       if (!existingProfile.experienceEntries?.length && profileSeed.experienceEntries?.length) {
         updates.experienceEntries = profileSeed.experienceEntries
       }
@@ -92,6 +104,7 @@ async function runSeed(): Promise<void> {
       if (
         typeof vis.experience !== 'boolean' ||
         typeof vis.highlights !== 'boolean' ||
+        typeof vis.achievements !== 'boolean' ||
         typeof vis.certifications !== 'boolean'
       ) {
         updates.sectionVisibility = { ...DEFAULT_VISIBILITY, ...vis }
@@ -112,6 +125,7 @@ async function runSeed(): Promise<void> {
         .insert(projects)
         .values({
           slug: item.id,
+          projectNumber: String(index + 1).padStart(2, '0'),
           title: item.title,
           titleSmall: [...(item.titleSmall || [])],
           category: item.category,
@@ -134,8 +148,11 @@ async function runSeed(): Promise<void> {
           plannedFeatures: [...(item.plannedFeatures || [])],
           futureImprovements: [...(item.futureImprovements || item.plannedFeatures || [])],
           technologies: [...(item.technologies || [])],
+          groupedStack: {},
           contribution: item.contributions || item.role,
           architecture: item.architecture || item.implementationDetails || null,
+          challengePairs: [],
+          processSteps: [],
           implementationDetails: item.implementationDetails,
           challenges: item.challenges || null,
           solutions: item.solutions || null,
@@ -145,11 +162,14 @@ async function runSeed(): Promise<void> {
           repoUrl: item.repoUrl || null,
           docsUrl: item.documentationUrl || null,
           videoUrl: null,
+          caseStudyPdfUrl: null,
           coverImageUrl: firstImage,
+          billboardImageUrl: firstImage,
           coverImageAlt: `${item.title} preview`,
           attributesRole: item.attributes?.role || item.role,
           attributesAt: item.attributes?.at || item.status,
           attributesWith: [...(item.attributes?.with || [])],
+          versions: [],
         })
         .returning()
 
@@ -191,6 +211,7 @@ async function runSeed(): Promise<void> {
       if (!row.whyCreated && s.whyCreated) patch.whyCreated = s.whyCreated
       if (!row.architecture && s.architecture) patch.architecture = s.architecture
       if (!row.lessonsLearned && s.lessonsLearned) patch.lessonsLearned = s.lessonsLearned
+      if (!row.billboardImageUrl && row.coverImageUrl) patch.billboardImageUrl = row.coverImageUrl
       if (!row.futureImprovements?.length && s.futureImprovements?.length) {
         patch.futureImprovements = [...s.futureImprovements]
       }
@@ -264,4 +285,3 @@ async function runSeed(): Promise<void> {
     }
   }
 }
-

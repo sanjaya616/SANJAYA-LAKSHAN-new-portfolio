@@ -22,8 +22,20 @@ export class ClosingManager
         {
             if(action.active)
             {
+                // Command palette open => handled by PortfolioUI
+                if(this.game.portfolioUI?.isCommandPaletteOpen)
+                    return
+
+                // HUD Help overlay open => Close
+                if(this.game.gameHUD?.isHelpOpen)
+                    this.game.gameHUD.setHelpOpen(false)
+
+                // HUD Pause overlay open => Resume
+                else if(this.game.gameHUD?.isPauseOpen)
+                    this.game.gameHUD.setPauseOpen(false)
+
                 // Whispers flag select => Close
-                if(this.game.world.whispers?.menu.inputFlag.isOpen)
+                else if(this.game.world.whispers?.menu.inputFlag.isOpen)
                     this.game.world.whispers.menu.inputFlag.close()
 
                 // Circuit flag select => Close
@@ -50,38 +62,45 @@ export class ClosingManager
                 else if(this.game.world.areas?.lab && (this.game.world.areas?.lab.state === LabArea.STATE_OPEN || this.game.world.areas?.lab.state === LabArea.STATE_OPENING))
                     this.game.world.areas.lab.close()
 
-                // Nothing opened and used the keyboard Escape key => Open default modal
+                // Nothing opened and used the keyboard Escape key => Toggle Pause Overlay
                 else if(action.activeKeys.has('Keyboard.Escape'))
-                    this.game.menu.open()
+                {
+                    if(this.game.gameHUD)
+                        this.game.gameHUD.togglePause()
+                    else
+                        this.game.menu.open()
+                }
             }
         })
 
-        // Pause input => Close menu or open menu  intro
+        // Pause input => Close menu or toggle pause overlay
         this.game.inputs.events.on('pause', (action) =>
         {
             if(action.active)
             {
                 if(this.game.menu.state === Menu.OPEN || this.game.menu.state === Menu.OPENING)
-                {
                     this.game.menu.close()
-                }
+                else if(this.game.gameHUD)
+                    this.game.gameHUD.togglePause()
                 else
-                {
                     this.game.menu.open('home')
-                }
             }
         })
 
-        // On modal open => Close menu
+        // On modal open => Close menu & HUD overlays
         this.game.modals.events.on('open', () =>
         {
+            this.game.gameHUD?.setHelpOpen(false)
+            this.game.gameHUD?.setPauseOpen(false)
             if(this.game.menu.state === Menu.OPEN || this.game.menu.state === Menu.OPENING)
                 this.game.menu.close()
         })
 
-        // On menu open => Close modal
+        // On menu open => Close modal & HUD overlays
         this.game.menu.events.on('open', () =>
         {
+            this.game.gameHUD?.setHelpOpen(false)
+            this.game.gameHUD?.setPauseOpen(false)
             if(this.game.modals.state === Modals.OPEN || this.game.modals.state === Modals.OPENING)
                 this.game.modals.close()
         })

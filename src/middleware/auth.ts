@@ -17,22 +17,21 @@ export interface AuthenticatedRequest extends Request {
   authUser?: AuthUser
 }
 
-const DEFAULT_ADMIN_EMAILS = [
-  'rmpadmalatha47@gmail.com',
-  'sanjayalasnan327@gmail.com',
-]
-
 function getAdminAllowList(): Set<string> {
-  const fromEnv = (process.env.ADMIN_EMAILS || '')
-    .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean)
-  return new Set([...DEFAULT_ADMIN_EMAILS, ...fromEnv])
+  const raw = process.env.ADMIN_ALLOWED_EMAILS || process.env.ADMIN_EMAILS || ''
+  return new Set(
+    raw
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean),
+  )
 }
 
 export function isAllowlistedAdminEmail(email: string | undefined | null): boolean {
   if (!email) return false
-  return getAdminAllowList().has(email.trim().toLowerCase())
+  const allowList = getAdminAllowList()
+  if (allowList.size === 0) return false
+  return allowList.has(email.trim().toLowerCase())
 }
 
 export async function requireAuth(
@@ -60,17 +59,31 @@ export async function requireAuth(
       return
     }
 
+    const allowlisted = isAllowlistedAdminEmail(email)
+    const assignedRole = allowlisted ? 'admin' : 'viewer'
+
+    if (!process.env.SQL_HOST) {
+      req.authUser = {
+        id: 0,
+        firebaseUid: decoded.uid,
+        email,
+        displayName: typeof decoded.name === 'string' ? decoded.name : null,
+        photoUrl: typeof decoded.picture === 'string' ? decoded.picture : null,
+        role: assignedRole,
+      }
+      next()
+      return
+    }
+
     const existingRows = await db
       .select()
       .from(users)
       .where(eq(users.firebaseUid, decoded.uid))
       .limit(1)
 
-    const allowlisted = isAllowlistedAdminEmail(email)
     let userRow = existingRows[0]
 
     if (!userRow) {
-      const assignedRole = allowlisted ? 'admin' : 'viewer'
       const inserted = await db
         .insert(users)
         .values({
@@ -83,10 +96,9 @@ export async function requireAuth(
         .returning()
       userRow = inserted[0]
     } else {
-      const desiredRole = allowlisted ? 'admin' : userRow.role
       if (
         userRow.email !== email ||
-        (allowlisted && userRow.role !== 'admin') ||
+        userRow.role !== assignedRole ||
         (typeof decoded.name === 'string' && decoded.name !== userRow.displayName)
       ) {
         const updated = await db
@@ -95,7 +107,7 @@ export async function requireAuth(
             email,
             displayName: typeof decoded.name === 'string' ? decoded.name : userRow.displayName,
             photoUrl: typeof decoded.picture === 'string' ? decoded.picture : userRow.photoUrl,
-            role: desiredRole,
+            role: assignedRole,
             updatedAt: new Date(),
           })
           .where(eq(users.id, userRow.id))
@@ -129,7 +141,7 @@ export function requireAdmin(
     return
   }
 
-  if (req.authUser.role !== 'admin') {
+  if (req.authUser.role !== 'admin' || !isAllowlistedAdminEmail(req.authUser.email)) {
     res.status(403).json({ error: 'Administrator access required' })
     return
   }
@@ -147,16 +159,8 @@ export async function isRequestAdmin(req: Request): Promise<boolean> {
     const decoded = await verifyFirebaseToken(token)
     const email = (decoded.email || '').trim().toLowerCase()
     if (!email) return false
-    if (isAllowlistedAdminEmail(email)) return true
-
-    const existingRows = await db
-      .select({ role: users.role })
-      .from(users)
-      .where(eq(users.firebaseUid, decoded.uid))
-      .limit(1)
-    return existingRows[0]?.role === 'admin'
+    return isAllowlistedAdminEmail(email)
   } catch {
     return false
   }
 }
-

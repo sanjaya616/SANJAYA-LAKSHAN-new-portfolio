@@ -6,14 +6,15 @@ import {
     signOut,
     onAuthStateChanged
 } from 'firebase/auth'
+import appletFirebaseConfig from '../../firebase-applet-config.json'
 
 const firebaseConfig = {
-    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    appId: import.meta.env.VITE_FIREBASE_APP_ID
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY || appletFirebaseConfig?.apiKey || '',
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || appletFirebaseConfig?.authDomain || '',
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || appletFirebaseConfig?.projectId || '',
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || appletFirebaseConfig?.storageBucket || '',
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || appletFirebaseConfig?.messagingSenderId || '',
+    appId: import.meta.env.VITE_FIREBASE_APP_ID || appletFirebaseConfig?.appId || ''
 }
 
 let auth = null
@@ -32,8 +33,10 @@ if (hasConfig)
     }
 }
 
-const LOCAL_STORAGE_KEY = 'sl_admin_mock_token'
-const listeners = new Set()
+export function isFirebaseConfigured()
+{
+    return Boolean(auth)
+}
 
 export function onAuthChange(callback)
 {
@@ -42,52 +45,20 @@ export function onAuthChange(callback)
         return onAuthStateChanged(auth, callback)
     }
 
-    listeners.add(callback)
-    const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(LOCAL_STORAGE_KEY) : null
-    if (stored)
-    {
-        callback({
-            uid: 'dev-admin-uid',
-            email: 'sanjayalasnan327@gmail.com',
-            displayName: 'Sanjaya Lakshan',
-            photoURL: null,
-            getIdToken: async () => stored
-        })
-    }
-    else
-    {
-        callback(null)
-    }
-
-    return () => listeners.delete(callback)
+    queueMicrotask(() => callback(null))
+    return () => {}
 }
 
 export async function signInWithGoogle()
 {
-    if (auth)
+    if (!auth)
     {
-        const provider = new GoogleAuthProvider()
-        const result = await signInWithPopup(auth, provider)
-        return result.user
+        throw new Error('Firebase Authentication is not configured for this deployment.')
     }
-
-    const mockToken = 'mock-admin-token'
-    if (typeof localStorage !== 'undefined')
-    {
-        localStorage.setItem(LOCAL_STORAGE_KEY, mockToken)
-    }
-    const mockUser = {
-        uid: 'dev-admin-uid',
-        email: 'sanjayalasnan327@gmail.com',
-        displayName: 'Sanjaya Lakshan',
-        photoURL: null,
-        getIdToken: async () => mockToken
-    }
-    for (const listener of listeners)
-    {
-        listener(mockUser)
-    }
-    return mockUser
+    const provider = new GoogleAuthProvider()
+    provider.setCustomParameters({ prompt: 'select_account' })
+    const result = await signInWithPopup(auth, provider)
+    return result.user
 }
 
 export async function signOutUser()
@@ -95,28 +66,14 @@ export async function signOutUser()
     if (auth)
     {
         await signOut(auth)
-        return
-    }
-
-    if (typeof localStorage !== 'undefined')
-    {
-        localStorage.removeItem(LOCAL_STORAGE_KEY)
-    }
-    for (const listener of listeners)
-    {
-        listener(null)
     }
 }
 
-export async function getIdToken()
+export async function getIdToken(forceRefresh = false)
 {
     if (auth && auth.currentUser)
     {
-        return await auth.currentUser.getIdToken()
-    }
-    if (typeof localStorage !== 'undefined')
-    {
-        return localStorage.getItem(LOCAL_STORAGE_KEY) || null
+        return await auth.currentUser.getIdToken(forceRefresh)
     }
     return null
 }

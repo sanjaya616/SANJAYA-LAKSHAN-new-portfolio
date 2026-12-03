@@ -31,10 +31,11 @@ export class Rendering
     {
         this.setStats()
 
-        document.addEventListener('visibilitychange', () =>
+        this._onVisibilityChange = () =>
         {
             this.isHidden = document.hidden
-        })
+        }
+        document.addEventListener('visibilitychange', this._onVisibilityChange)
 
         this.game.ticker.events.on('tick', () =>
         {
@@ -45,6 +46,26 @@ export class Rendering
         {
             this.resize()
         })
+    }
+
+    destroy()
+    {
+        if(this._onVisibilityChange)
+            document.removeEventListener('visibilitychange', this._onVisibilityChange)
+
+        if(this.renderer)
+        {
+            this.renderer.setAnimationLoop(null)
+            try
+            {
+                this.renderer.dispose?.()
+            }
+            catch
+            {
+                // Ignore WebGPU/WebGL disposal edge cases
+            }
+        }
+        this.postProcessing = null
     }
 
     async setRenderer()

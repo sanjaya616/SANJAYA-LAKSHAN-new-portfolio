@@ -15,6 +15,9 @@ export class VisualVehicle
         this.game = Game.getInstance()
         
         this.model = model
+        this.isFirstPerson = false
+        this._tiltQuat = new THREE.Quaternion()
+        this._tiltEuler = new THREE.Euler(0, 0, 0, 'YXZ')
 
         this.setParts()
         this.setMainGroundTrack()
@@ -35,6 +38,26 @@ export class VisualVehicle
         this.game.ticker.events.on('tick', this.tickCallback, 8)
     }
 
+    setFirstPersonVisibility(isFirstPerson)
+    {
+        this.isFirstPerson = Boolean(isFirstPerson)
+        const showOuterParts = !this.isFirstPerson
+
+        if(this.parts.bodyPainted)
+            this.parts.bodyPainted.visible = showOuterParts
+        if(this.parts.antenna)
+            this.parts.antenna.visible = showOuterParts
+        if(this.antenna?.head)
+            this.antenna.head.visible = showOuterParts
+        if(this.parts.energy)
+            this.parts.energy.visible = showOuterParts
+        for(const cellKey of [ 'cell1', 'cell2', 'cell3' ])
+        {
+            if(this.parts[cellKey])
+                this.parts[cellKey].visible = showOuterParts
+        }
+    }
+
     destroy()
     {
         this.game.ticker.events.off('tick', this.tickCallback)
@@ -44,6 +67,9 @@ export class VisualVehicle
             this.game.inputs.events.off('left', this.blinkers.leftCallback)
             this.game.inputs.events.off('right', this.blinkers.rightCallback)
         }
+
+        if(this.antenna?.head)
+            this.antenna.head.removeFromParent()
 
         for(let partName in this.parts)
         {
@@ -540,9 +566,20 @@ export class VisualVehicle
         const physicalVehicle = this.game.physicalVehicle
         const dt = Math.min(this.game.ticker.deltaScaled || 0.016, 0.05)
         
-        // Chassis
+        // Chassis + subtle visual cornering lean / pitch
         this.parts.chassis.position.copy(physicalVehicle.position)
         this.parts.chassis.quaternion.copy(physicalVehicle.quaternion)
+
+        if(!this.game.quality?.reducedMotion && physicalVehicle.wheels.inContactCount >= 2)
+        {
+            const speedWeight = clamp(physicalVehicle.xzSpeed / 18, 0, 1)
+            const targetRoll = (this.game.player.steering || 0) * speedWeight * 0.048
+            const targetPitch = (this.game.player.braking ? 0.022 : 0) - (this.game.player.accelerating || 0) * 0.014
+            this._tiltEuler.x += (targetRoll - this._tiltEuler.x) * Math.min(1, dt * 10)
+            this._tiltEuler.z += (targetPitch - this._tiltEuler.z) * Math.min(1, dt * 10)
+            this._tiltQuat.setFromEuler(this._tiltEuler)
+            this.parts.chassis.quaternion.multiply(this._tiltQuat)
+        }
         
         // Wheels
         const targetVisualSteer = physicalVehicle.currentSteer ?? (this.game.player.steering * physicalVehicle.steeringAmplitude)

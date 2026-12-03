@@ -8,6 +8,31 @@ function lerp(start, end, t)
     return (1 - t) * start + t * end
 }
 
+export const DRIFT_CONFIG = {
+    minSpeed: 2.2,
+    frontSlipBoost: 1.05,
+    rearSlipMin: 0.38,
+    rearSlipBase: 1.0,
+    dropRate: 14,
+    recoveryRate: 7.5,
+    maxYawRate: 2.55,
+    normalYawRate: 3.2,
+    yawTorqueGain: 4.4,
+    counterSteerAssist: 1.4,
+    nitroGainPerSec: 22,
+    nitroDrainPerSec: 32
+}
+
+export const CAMERA_CONFIG = {
+    chaseMinDist: 11.5,
+    chaseMaxDist: 22.5,
+    chasePitch: 0.36,
+    chaseHeightOffset: 1.65,
+    chaseFovBase: 26,
+    fpFovBase: 60,
+    fpFovBoostAdd: 8
+}
+
 export function smallestAngle(angle1, angle2)
 {
     const a = ((angle2 - angle1) + Math.PI) % (Math.PI * 2)
@@ -49,8 +74,53 @@ export function computeProgressiveSteering({
 }
 
 /**
+ * Computes live drift angle, combo multiplier, points accrued, and nitro recharge.
+ */
+export function computeDriftMetrics({
+    sideSpeed = 0,
+    forwardSpeed = 0,
+    driftIntensity = 0,
+    isDrifting = false,
+    currentCombo = 1,
+    activeComboTime = 0,
+    dt = 0.016
+})
+{
+    const safeDt = clamp(dt || 0, 0, 0.25)
+    const driftAngleRad = Math.atan2(sideSpeed, Math.max(Math.abs(forwardSpeed), 0.75))
+    const driftAngleDeg = (driftAngleRad * 180) / Math.PI
+
+    if(!isDrifting || driftIntensity < 0.12)
+    {
+        return {
+            driftAngleRad,
+            driftAngleDeg,
+            nextCombo: 1,
+            nextComboTime: 0,
+            pointsEarned: 0,
+            nitroGain: 0
+        }
+    }
+
+    const nextComboTime = activeComboTime + safeDt
+    const nextCombo = clamp(1 + Math.floor(nextComboTime / 1.4), 1, 5)
+    const angleWeight = clamp(Math.abs(driftAngleDeg) / 28, 0.35, 1.5)
+    const pointsEarned = Math.round(driftIntensity * angleWeight * nextCombo * safeDt * 180)
+    const nitroGain = driftIntensity * DRIFT_CONFIG.nitroGainPerSec * safeDt
+
+    return {
+        driftAngleRad,
+        driftAngleDeg,
+        nextCombo,
+        nextComboTime,
+        pointsEarned,
+        nitroGain
+    }
+}
+
+/**
  * Controlled arcade drift physics computation.
- * Lowers rear lateral grip progressively during handbrake, adds controlled yaw rotation,
+ * Separates front bite from rear slip during handbrake, adds counter-steer assist & yaw turn-in,
  * prevents uncontrolled spinouts, and smoothly restores grip on release.
  */
 export function computeDriftDynamics({
@@ -65,51 +135,93 @@ export function computeDriftDynamics({
     dt = 0.016
 })
 {
-    const driftRequested = handbrake > 0.25 && isGrounded && xzSpeed > 2.2
-    const targetSlipFactor = driftRequested ? 0.38 : 1.0
-    const slipRate = driftRequested ? 14 : 7.5
-    const lateralGripFactor = dampExp(currentSlipFactor, targetSlipFactor, slipRate, dt)
+    const safeDt = clamp(dt || 0, 0, 0.25)
+    const driftRequested = handbrake > 0.25 && isGrounded && xzSpeed > DRIFT_CONFIG.minSpeed
+    const targetSlipFactor = driftRequested ? DRIFT_CONFIG.rearSlipMin : DRIFT_CONFIG.rearSlipBase
+    const slipRate = driftRequested ? DRIFT_CONFIG.dropRate : DRIFT_CONFIG.recoveryRate
+    const lateralGripFactor = dampExp(currentSlipFactor, targetSlipFactor, slipRate, safeDt)
 
-    const sideFrictionStiffness = lerp(1.35, 3.0, clamp((lateralGripFactor - 0.38) / 0.62, 0, 1))
+    const frontGripFactor = driftRequested ? DRIFT_CONFIG.frontSlipBoost : 1.0
+    const slipSpan = DRIFT_CONFIG.rearSlipBase - DRIFT_CONFIG.rearSlipMin
+    const sideFrictionStiffness = lerp(1.35, 3.0, clamp((lateralGripFactor - DRIFT_CONFIG.rearSlipMin) / slipSpan, 0, 1))
     const speedScale = clamp((xzSpeed - 2.0) / 14.0, 0, 1)
 
     let yawTorqueImpulse = 0
-    if (driftRequested)
+    if(driftRequested)
     {
         // Responsive initiation into corner proportional to steer & speed
-        yawTorqueImpulse = steering * speedScale * 4.4
+        yawTorqueImpulse = steering * speedScale * DRIFT_CONFIG.yawTorqueGain
 
-        // Gentle stabilization when steering is centered during a slide
-        if (Math.abs(steerInput) < 0.08)
-            yawTorqueImpulse -= angularVelY * 1.4
+        // Counter-steer stabilization when steering opposite to yaw velocity or centered
+        if(Math.abs(steerInput) < 0.08)
+            yawTorqueImpulse -= angularVelY * DRIFT_CONFIG.counterSteerAssist
+        else if(Math.sign(steerInput) !== Math.sign(angularVelY) && Math.abs(angularVelY) > 0.25)
+            yawTorqueImpulse += steerInput * DRIFT_CONFIG.counterSteerAssist
     }
 
     // Clamp yaw rate to prevent uncontrolled spinouts
-    const maxYawRate = driftRequested ? 2.55 : 3.2
+    const maxYawRate = driftRequested ? DRIFT_CONFIG.maxYawRate : DRIFT_CONFIG.normalYawRate
     const angularYClamp = clamp(angularVelY, -maxYawRate, maxYawRate)
 
     // Lateral damping factor to keep sideways momentum controllable rather than icy
     const lateralDampFactor = driftRequested ? 0.96 : 1.0
 
     const slipRatio = clamp(Math.abs(sideSpeed) / Math.max(xzSpeed, 2.5), 0, 1)
-    const gripReleaseAmount = clamp((1 - lateralGripFactor) / 0.62, 0, 1)
-    const driftIntensity = isGrounded && xzSpeed > 2.2
+    const gripReleaseAmount = clamp((1 - lateralGripFactor) / slipSpan, 0, 1)
+    const driftIntensity = isGrounded && xzSpeed > DRIFT_CONFIG.minSpeed
         ? clamp(Math.max(gripReleaseAmount * (0.45 + 0.55 * speedScale), slipRatio * speedScale), 0, 1)
         : 0
 
+    const driftAngleDeg = (Math.atan2(sideSpeed, Math.max(xzSpeed, 0.75)) * 180) / Math.PI
+    const isDrifting = driftRequested || (gripReleaseAmount > 0.18 && slipRatio > 0.22)
+    const nitroGain = isDrifting ? driftIntensity * DRIFT_CONFIG.nitroGainPerSec * safeDt : 0
+
     return {
-        isDrifting: driftRequested || (gripReleaseAmount > 0.18 && slipRatio > 0.22),
+        isDrifting,
+        frontGripFactor,
         lateralGripFactor,
         sideFrictionStiffness,
         yawTorqueImpulse,
         lateralDampFactor,
         angularYClamp,
-        driftIntensity
+        driftIntensity,
+        driftAngleDeg,
+        nitroGain
     }
 }
 
 /**
- * True heading-following Chase Camera pose behind -vehForward.
+ * Dynamic camera FOV scaled cleanly by speed, boost, and drift state.
+ */
+export function computeCameraFov({
+    mode = 'chase',
+    speed = 0,
+    isBoosting = false,
+    driftIntensity = 0,
+    reverseBlend = 0
+})
+{
+    const speedNorm = clamp(speed / 32, 0, 1)
+    if(mode === 'firstPerson')
+    {
+        return (
+            CAMERA_CONFIG.fpFovBase
+            + speedNorm * 5
+            + (isBoosting ? CAMERA_CONFIG.fpFovBoostAdd * 0.6 : 0)
+            + clamp(driftIntensity, 0, 1) * 1.5
+            + clamp(reverseBlend, 0, 1) * 4
+        )
+    }
+    return (
+        CAMERA_CONFIG.chaseFovBase
+        + speedNorm * 3.5
+        + (isBoosting ? 2.5 : 0)
+        + clamp(driftIntensity, 0, 1) * 1.2
+    )
+}
+
+/**
+ * True heading-following Chase Camera pose behind -vehForward (or in front when lookBack is active).
  * Smoothly tracks heading turns without jarring reverse flips, adjusts distance for speed/zoom,
  * and keeps car + road ahead clearly framed.
  */
@@ -120,12 +232,14 @@ export function computeChaseCameraPose({
     forwardSpeed = 0,
     speed = 0,
     isBoosting = false,
+    driftIntensity = 0,
+    lookBack = false,
     steering = 0,
     zoomRatio = 0.6,
-    pitchAngle = 0.36,
-    minDist = 11.5,
-    maxDist = 22.5,
-    heightOffset = 1.65,
+    pitchAngle = CAMERA_CONFIG.chasePitch,
+    minDist = CAMERA_CONFIG.chaseMinDist,
+    maxDist = CAMERA_CONFIG.chaseMaxDist,
+    heightOffset = CAMERA_CONFIG.chaseHeightOffset,
     dt = 0.016
 })
 {
@@ -133,13 +247,13 @@ export function computeChaseCameraPose({
     const fx = horizLen > 0.001 ? vehForward.x / horizLen : 1
     const fz = horizLen > 0.001 ? vehForward.z / horizLen : 0
 
-    // Azimuth behind vehicle (-vehForward)
-    const baseAzimuth = Math.atan2(-fx, -fz)
-    const steerSwing = -clamp(steering, -1, 1) * 0.11
+    // Azimuth behind vehicle (-vehForward), or ahead (+vehForward) when holding Look Back
+    const baseAzimuth = lookBack ? Math.atan2(fx, fz) : Math.atan2(-fx, -fz)
+    const steerSwing = lookBack ? 0 : -clamp(steering, -1, 1) * 0.11
     const targetAzimuth = baseAzimuth + steerSwing
 
-    const isReversing = forwardSpeed < -1.8
-    const followRate = isReversing ? 2.4 : 6.2
+    const isReversing = !lookBack && forwardSpeed < -1.8
+    const followRate = lookBack ? 18 : (isReversing ? 2.4 : 6.2)
     const deltaAngle = smallestAngle(prevAzimuth, targetAzimuth)
     const safeDt = clamp(dt || 0, 0, 0.25)
     const alpha = 1 - Math.exp(-followRate * safeDt)
@@ -152,9 +266,11 @@ export function computeChaseCameraPose({
     const horizDist = dist * Math.cos(pitchAngle)
     const vertDist = dist * Math.sin(pitchAngle) + heightOffset
 
-    const lookAhead = isReversing
-        ? clamp(forwardSpeed * 0.12, -1.2, 0)
-        : clamp(1.35 + forwardSpeed * 0.09, 1.0, 3.2)
+    const lookAhead = lookBack
+        ? -2.2
+        : (isReversing
+            ? clamp(forwardSpeed * 0.12, -1.2, 0)
+            : clamp(1.35 + forwardSpeed * 0.09, 1.0, 3.2))
 
     const lookTarget = {
         x: vehPos.x + fx * lookAhead,
@@ -168,7 +284,12 @@ export function computeChaseCameraPose({
         z: lookTarget.z + Math.cos(azimuth) * horizDist
     }
 
-    const fov = 26 + speedNorm * 3.5 + (isBoosting ? 2.5 : 0)
+    const fov = computeCameraFov({
+        mode: 'chase',
+        speed,
+        isBoosting,
+        driftIntensity
+    })
 
     return {
         azimuth,

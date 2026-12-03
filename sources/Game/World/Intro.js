@@ -343,6 +343,7 @@ export class Intro
 
     hideLabel()
     {
+        this.game.world?.areas?.landing?.skipLettersIntro?.()
         const reduced = Boolean(this.game.quality?.reducedMotion)
         const speedMultiplier = reduced ? 6 : (this.game.debug.active ? 4 : 1)
         const dummy = { scale: 1 }

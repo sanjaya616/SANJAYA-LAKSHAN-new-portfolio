@@ -10,9 +10,13 @@ export class Map
         this.initiated = false
         this.modal = this.game.modals.items.get('map')
         this.element = this.modal.element.querySelector('.js-map-container')
+        this._cleanupListeners = []
+        this._tickHandler = null
+        this._nightHandler = null
 
         this.setTrigger()
         this.setInputs()
+        this.setQuickJumps()
 
         this.modal.events.on('open', () =>
         {
@@ -23,6 +27,32 @@ export class Map
         })
     }
 
+    _listen(target, type, fn)
+    {
+        if(!target)
+            return
+        target.addEventListener(type, fn)
+        this._cleanupListeners.push(() => target.removeEventListener(type, fn))
+    }
+
+    destroy()
+    {
+        for(const off of this._cleanupListeners)
+            off()
+        this._cleanupListeners = []
+
+        if(this._tickHandler)
+        {
+            this.game.ticker?.events?.off('tick', this._tickHandler)
+            this._tickHandler = null
+        }
+        if(this._nightHandler)
+        {
+            this.game.dayCycles?.events?.off('night', this._nightHandler)
+            this._nightHandler = null
+        }
+    }
+
     init()
     {
         this.initiated = true
@@ -31,10 +61,38 @@ export class Map
         this.setPlayer()
         this.setTexture()
 
-        this.game.ticker.events.on('tick', () =>
+        this._tickHandler = () =>
         {
             this.update()
-        }, 14)
+        }
+        this.game.ticker.events.on('tick', this._tickHandler, 14)
+
+        this._nightHandler = () =>
+        {
+            this.texture?.update?.()
+        }
+        this.game.dayCycles?.events?.on('night', this._nightHandler)
+    }
+
+    setQuickJumps()
+    {
+        const jumpButtons = this.modal.element.querySelectorAll('.js-map-jump-btn')
+        for(const button of jumpButtons)
+        {
+            this._listen(button, 'click', (event) =>
+            {
+                event.preventDefault()
+                const respawnName = button.dataset.respawn
+                if(!respawnName)
+                    return
+                this.game.player.respawn(respawnName, () =>
+                {
+                    if(this.game.view?.focusPoint)
+                        this.game.view.focusPoint.isTracking = true
+                })
+                this.game.modals.close()
+            })
+        }
     }
 
     setLocations()
@@ -77,7 +135,7 @@ export class Map
             
             this.element.append(element)
 
-            element.addEventListener('click', () =>
+            this._listen(element, 'click', () =>
             {
                 this.game.player.respawn(item.respawnName, () =>
                 {
@@ -101,7 +159,7 @@ export class Map
         this.texture.element = this.element.querySelector('.js-texture')
         this.texture.previousUrl = null
 
-        this.texture.element.addEventListener('load', () =>
+        this._listen(this.texture.element, 'load', () =>
         {
             this.texture.element.classList.add('is-visible')
         })
@@ -123,11 +181,11 @@ export class Map
     {
         const element = this.game.domElement.querySelector('.js-map-trigger')
         
-        element.addEventListener('click', (event) =>
+        this._listen(element, 'click', () =>
         {
             this.game.modals.open('map')
         })
-        element.addEventListener('keydown', (event) =>
+        this._listen(element, 'keydown', (event) =>
         {
             event.preventDefault()
         })

@@ -88,6 +88,16 @@ export class Tracks
 
         THREE.RendererUtils.restoreRendererState(this.game.rendering.renderer, rendererState)
     }
+
+    destroy()
+    {
+        for(const track of [ ...this.tracks ])
+        {
+            track.destroy?.()
+            this.remove(track)
+        }
+        this.renderTarget?.dispose?.()
+    }
 }
 
 
@@ -249,5 +259,13 @@ export class Track
         data[3] = _touching ? clampedIntensity : 0
 
         this.dataTexture.needsUpdate = true
+    }
+
+    destroy()
+    {
+        this.trail?.mesh?.removeFromParent()
+        this.trail?.geometry?.dispose?.()
+        this.trail?.material?.dispose?.()
+        this.dataTexture?.dispose?.()
     }
 }

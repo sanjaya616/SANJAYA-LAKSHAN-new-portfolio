@@ -1,4 +1,3 @@
-import { Game } from './Game.js'
 import quickGuideData from '../data/quickGuide.js'
 import { portfolioStore, escapeHtml, sanitizeHref } from '../services/portfolioStore.js'
 import {
@@ -11,10 +10,12 @@ import {
     getRelatedProjects
 } from '../services/portfolioRules.js'
 import { AdminApp } from '../services/adminApp.js'
+import { onAuthChange, getIdToken } from '../services/firebaseClient.js'
 
 const DISCOVERY_STORAGE_KEY = 'sanjaya_portfolio_discovery_v1'
+const THEME_STORAGE_KEY = 'sanjaya_reader_theme_v1'
 const PORTFOLIO_SECTIONS = [ 'home', 'about', 'projects', 'skills', 'journey', 'services', 'contact', 'guide' ]
-const ALL_READER_SECTIONS = [ ...PORTFOLIO_SECTIONS, 'experience', 'highlights', 'certifications' ]
+const ALL_READER_SECTIONS = [ ...PORTFOLIO_SECTIONS, 'experience', 'highlights', 'certifications', 'achievements', 'resume' ]
 const GALLERY_CATEGORIES = [ 'all', 'Web', 'Mobile', 'Coursework', 'Client Work', 'Hardware' ]
 const STATUS_FILTERS = [
     { id: 'all', label: 'All Statuses' },
@@ -51,11 +52,64 @@ function resolveProjectImages(project)
     return resolveProjectGallery(project)
 }
 
+function getInitials(label)
+{
+    const words = String(label || 'SL')
+        .replace(/[^a-zA-Z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+    if(!words.length)
+        return 'SL'
+    if(words.length === 1)
+        return words[0].slice(0, 2).toUpperCase()
+    return (words[0][0] + words[1][0]).toUpperCase()
+}
+
+function resolveVideoEmbed(url)
+{
+    const clean = sanitizeHref(url)
+    if(!clean)
+        return null
+    try
+    {
+        const parsed = new URL(clean)
+        const host = parsed.hostname.replace(/^www\./, '').toLowerCase()
+        if(host === 'youtube.com' || host === 'm.youtube.com')
+        {
+            const id = parsed.searchParams.get('v')
+            if(id)
+                return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`, href: clean }
+        }
+        if(host === 'youtu.be')
+        {
+            const id = parsed.pathname.replace(/^\//, '').split('/')[0]
+            if(id)
+                return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`, href: clean }
+        }
+        if(host === 'vimeo.com')
+        {
+            const id = parsed.pathname.replace(/^\//, '').split('/')[0]
+            if(id && /^\d+$/.test(id))
+                return { type: 'iframe', src: `https://player.vimeo.com/video/${encodeURIComponent(id)}`, href: clean }
+        }
+        if(/\.(mp4|webm|ogg)(\?.*)?$/i.test(parsed.pathname))
+            return { type: 'video', src: clean, href: clean }
+        return { type: 'link', src: clean, href: clean }
+    }
+    catch
+    {
+        return null
+    }
+}
+
 export class PortfolioUI
 {
-    constructor()
+    constructor(options = {})
     {
-        this.game = Game.getInstance()
+        this.onEnter3DWorld = options.onEnter3DWorld || null
+        this.isWebGLFallbackOverride = Boolean(options.isWebGLFallback)
+        this._boundGame = null
         this.activeProjectFilter = 'all'
         this.activeStatusFilter = 'all'
         this.activeTechFilter = 'all'
@@ -68,6 +122,24 @@ export class PortfolioUI
         this.isReaderMode = false
         this.isMobileNavOpen = false
         this.sectionObserver = null
+        this.tocObserver = null
+        this.statObserver = null
+        this.statsAnimated = false
+        this.carouselKeyBound = false
+        this.scrollPositions = new Map()
+        this.lastRouteKey = `${window.location.pathname}${window.location.search}`
+
+        // Daylight / Dark reader theme
+        this.readerTheme = this.loadReaderTheme()
+
+        // Auth-aware Admin header state
+        this.isAdminAuthenticated = false
+
+        // Command Palette (Ctrl/Cmd + K)
+        this.isCommandPaletteOpen = false
+        this.commandQuery = ''
+        this.commandActiveIndex = 0
+        this.commandReturnFocus = null
 
         // Client-side SPA route state
         this.currentRoute = { type: 'home', section: 'home', slug: null }
@@ -78,7 +150,9 @@ export class PortfolioUI
         this.lightboxGallery = []
         this.lightboxIndex = -1
         this.lightboxImage = null
+        this.lightboxZoomed = false
         this.lightboxKeyHandler = null
+        this.lightboxReturnFocus = null
         this.adminApp = null
 
         this.discovery = this.loadDiscovery()
@@ -88,6 +162,9 @@ export class PortfolioUI
         this.mobileNavToggle = document.querySelector('.js-classic-mobile-toggle')
         this.readerToggleBtn = document.querySelector('.js-reader-toggle')
         this.adminNavBtn = document.querySelector('.js-classic-admin-btn')
+        this.achievementsNavBtn = document.querySelector('.js-classic-achievements-nav')
+        this.cmdPaletteBtn = document.querySelector('.js-cmd-palette-btn')
+        this.themeToggleBtn = document.querySelector('.js-theme-toggle-btn')
         this.readerContainer = document.querySelector('.js-portfolio-reader')
 
         this.homeContainer = document.querySelector('.js-portfolio-home')
@@ -100,26 +177,164 @@ export class PortfolioUI
         this.contactModalContainer = document.querySelector('.js-portfolio-contact-modal')
         this.projectModalContainer = document.querySelector('.js-portfolio-project-modal')
 
+        this.applyReaderTheme()
         this.bindClassicNavigation()
-        this.bindMenuTracking()
+        this.bindCommandPaletteGlobals()
+        this.bindAuthVisibility()
         this.bindHashNavigation()
         this.bindSpaRouting()
 
         portfolioStore.subscribe(() =>
         {
+            this.syncNavConditionalLinks()
             this.renderAll()
             this.syncSeoMeta()
         })
 
+        this.syncNavConditionalLinks()
         // Initial render from verified fallback + immediate async sync from Cloud SQL / API
-        this.handlePathChange(window.location.pathname, { push: false, initial: true })
+        this.handlePathChange(`${window.location.pathname}${window.location.search}`, { push: false, initial: true })
         this.renderAll()
         portfolioStore.load()
+    }
+
+    get game()
+    {
+        if(typeof window !== 'undefined' && window.__SANJAYA_GAME_INSTANCE__)
+            return window.__SANJAYA_GAME_INSTANCE__
+        return typeof window !== 'undefined' ? (window.game || null) : null
+    }
+
+    get isWebGLAvailable()
+    {
+        if(this.isWebGLFallbackOverride)
+            return false
+        return !this.game?.isWebGLFallback
+    }
+
+    get isReducedMotion()
+    {
+        if(this.game?.quality && typeof this.game.quality.reducedMotion === 'boolean')
+            return this.game.quality.reducedMotion
+        return Boolean(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    }
+
+    bindGame(game)
+    {
+        if(!game)
+            return
+        this._boundGame = game
+        this.bindMenuTracking()
+        if(this.isReaderMode)
+        {
+            game.inputs?.releaseAll?.()
+        }
+        this.renderAll()
     }
 
     getState()
     {
         return portfolioStore.getState()
+    }
+
+    hasAchievementsOrCertifications()
+    {
+        const { profile } = this.getState()
+        const certs = Array.isArray(profile.certifications) ? profile.certifications : []
+        const achs = Array.isArray(profile.achievements) ? profile.achievements : []
+        return certs.length > 0 || achs.length > 0
+    }
+
+    syncNavConditionalLinks()
+    {
+        if(this.achievementsNavBtn)
+            this.achievementsNavBtn.hidden = !this.hasAchievementsOrCertifications()
+    }
+
+    bindAuthVisibility()
+    {
+        if(!this.adminNavBtn)
+            return
+
+        onAuthChange(async (user) =>
+        {
+            if(!user)
+            {
+                this.isAdminAuthenticated = false
+                this.adminNavBtn.hidden = true
+                document.documentElement.classList.remove('is-admin-authenticated')
+                return
+            }
+
+            try
+            {
+                const token = await getIdToken()
+                if(!token)
+                {
+                    this.isAdminAuthenticated = false
+                    this.adminNavBtn.hidden = true
+                    document.documentElement.classList.remove('is-admin-authenticated')
+                    return
+                }
+                const res = await fetch('/api/admin/overview', {
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+                const allowed = res.ok
+                this.isAdminAuthenticated = allowed
+                this.adminNavBtn.hidden = !allowed
+                document.documentElement.classList.toggle('is-admin-authenticated', allowed)
+            }
+            catch
+            {
+                this.isAdminAuthenticated = false
+                this.adminNavBtn.hidden = true
+                document.documentElement.classList.remove('is-admin-authenticated')
+            }
+        })
+    }
+
+    loadReaderTheme()
+    {
+        try
+        {
+            const stored = localStorage.getItem(THEME_STORAGE_KEY)
+            return stored === 'light' ? 'light' : 'dark'
+        }
+        catch
+        {
+            return 'dark'
+        }
+    }
+
+    applyReaderTheme()
+    {
+        const isLight = this.readerTheme === 'light'
+        document.documentElement.classList.toggle('is-reader-light', isLight)
+        if(this.themeToggleBtn)
+        {
+            this.themeToggleBtn.setAttribute('aria-pressed', String(isLight))
+            this.themeToggleBtn.classList.toggle('is-active', isLight)
+            const icon = this.themeToggleBtn.querySelector('.js-theme-toggle-icon')
+            const label = this.themeToggleBtn.querySelector('.js-theme-toggle-label')
+            if(icon)
+                icon.textContent = isLight ? '☾' : '☼'
+            if(label)
+                label.textContent = isLight ? 'Dark' : 'Daylight'
+        }
+    }
+
+    toggleReaderTheme()
+    {
+        this.readerTheme = this.readerTheme === 'light' ? 'dark' : 'light'
+        try
+        {
+            localStorage.setItem(THEME_STORAGE_KEY, this.readerTheme)
+        }
+        catch
+        {
+            // Ignore private storage quota
+        }
+        this.applyReaderTheme()
     }
 
     loadDiscovery()
@@ -175,7 +390,7 @@ export class PortfolioUI
                 this.discovery.sections.push(value)
                 changed = true
             }
-            this.game.achievements?.setProgress('portfolioSections', value)
+            this.game?.achievements?.setProgress('portfolioSections', value)
         }
         else if(type === 'featuredProject' && value)
         {
@@ -184,7 +399,7 @@ export class PortfolioUI
                 this.discovery.featuredProjects.push(value)
                 changed = true
             }
-            this.game.achievements?.setProgress('featuredProjects', value)
+            this.game?.achievements?.setProgress('featuredProjects', value)
         }
         else if(type === 'skillCategory' && value && value !== 'all')
         {
@@ -193,7 +408,7 @@ export class PortfolioUI
                 this.discovery.skillCategories.push(value)
                 changed = true
             }
-            this.game.achievements?.setProgress('skillCategories', value)
+            this.game?.achievements?.setProgress('skillCategories', value)
         }
         else if(type === 'workstation')
         {
@@ -202,7 +417,7 @@ export class PortfolioUI
                 this.discovery.workstation = true
                 changed = true
             }
-            this.game.achievements?.setProgress('workstationVisited', 1)
+            this.game?.achievements?.setProgress('workstationVisited', 1)
         }
         else if(type === 'easterEgg')
         {
@@ -211,7 +426,7 @@ export class PortfolioUI
                 this.discovery.easterEgg = true
                 changed = true
             }
-            this.game.achievements?.setProgress('portfolioEasterEgg', 1)
+            this.game?.achievements?.setProgress('portfolioEasterEgg', 1)
         }
 
         if(changed)
@@ -239,7 +454,11 @@ export class PortfolioUI
         if(clean === '/highlights')
             return { type: 'section', section: 'highlights', slug: null }
         if(clean === '/certifications')
-            return { type: 'section', section: 'certifications', slug: null }
+            return { type: 'achievements', section: 'achievements', slug: null }
+        if(clean === '/achievements')
+            return { type: 'achievements', section: 'achievements', slug: null }
+        if(clean === '/resume')
+            return { type: 'resume', section: 'resume', slug: null }
         if(clean === '/services')
             return { type: 'section', section: 'services', slug: null }
         if(clean === '/contact')
@@ -270,6 +489,15 @@ export class PortfolioUI
             pageTitle = `${this.activeCaseStudy.title} — ${profile.displayName}`
             pageDesc = this.activeCaseStudy.shortSummary || this.activeCaseStudy.overview || baseDesc
         }
+        else if(this.currentRoute.type === 'resume')
+        {
+            pageTitle = `Resume & CV — ${profile.displayName}`
+            pageDesc = `${profile.fullName} — ${profile.title}. Education, freelance software delivery, technical capabilities, and project summary.`
+        }
+        else if(this.currentRoute.type === 'achievements')
+        {
+            pageTitle = `Achievements & Certifications — ${profile.displayName}`
+        }
         else if(this.currentRoute.type === 'admin')
         {
             pageTitle = `Admin CMS — ${profile.displayName}`
@@ -291,17 +519,74 @@ export class PortfolioUI
             metaDesc.setAttribute('content', pageDesc)
     }
 
+    saveCurrentScroll()
+    {
+        if(this.readerContainer && this.isReaderMode)
+            this.scrollPositions.set(this.lastRouteKey, this.readerContainer.scrollTop)
+    }
+
+    syncProjectFilterUrl()
+    {
+        if(this.currentRoute.section !== 'projects' && window.location.pathname !== '/projects')
+            return
+        if(this.currentRoute.type === 'project-detail')
+            return
+        const params = new URLSearchParams()
+        if(this.activeProjectFilter && this.activeProjectFilter !== 'all')
+            params.set('category', this.activeProjectFilter)
+        if(this.activeStatusFilter && this.activeStatusFilter !== 'all')
+            params.set('status', this.activeStatusFilter)
+        if(this.activeTechFilter && this.activeTechFilter !== 'all')
+            params.set('tech', this.activeTechFilter)
+        if(this.projectSearchQuery && this.projectSearchQuery.trim())
+            params.set('q', this.projectSearchQuery.trim())
+        const qs = params.toString()
+        const target = qs ? `/projects?${qs}` : '/projects'
+        if(`${window.location.pathname}${window.location.search}` !== target && window.history?.replaceState)
+            window.history.replaceState(null, '', target)
+    }
+
+    applyProjectQueryParams(searchParams)
+    {
+        if(!searchParams)
+            return
+        const cat = searchParams.get('category')
+        const status = searchParams.get('status')
+        const tech = searchParams.get('tech')
+        const q = searchParams.get('q')
+        if(cat && GALLERY_CATEGORIES.includes(cat))
+            this.activeProjectFilter = cat
+        else if(cat === null && this.currentRoute.section === 'projects')
+            this.activeProjectFilter = 'all'
+
+        if(status)
+            this.activeStatusFilter = normalizeStatusFilter(status)
+        else if(status === null && this.currentRoute.section === 'projects')
+            this.activeStatusFilter = 'all'
+
+        if(tech)
+            this.activeTechFilter = tech
+        else if(tech === null && this.currentRoute.section === 'projects')
+            this.activeTechFilter = 'all'
+
+        if(typeof q === 'string')
+            this.projectSearchQuery = q
+        else if(q === null && this.currentRoute.section === 'projects')
+            this.projectSearchQuery = ''
+    }
+
     navigateToRoute(path, { push = true } = {})
     {
+        this.saveCurrentScroll()
         const normalized = path.startsWith('/') ? path : `/${path}`
         const currentFull = `${window.location.pathname}${window.location.search}`
         if(push && currentFull !== normalized && window.history?.pushState)
             window.history.pushState(null, '', normalized)
 
-        this.handlePathChange(normalized, { push: false })
+        this.handlePathChange(normalized, { push: false, isPopState: false })
     }
 
-    async handlePathChange(pathname, { initial = false } = {})
+    async handlePathChange(pathname, { initial = false, isPopState = false } = {})
     {
         const [ rawPath, rawQuery = '' ] = String(pathname || '/').split('?')
         const searchStr = rawQuery || (typeof window !== 'undefined' ? window.location.search.replace(/^\?/, '') : '')
@@ -310,26 +595,27 @@ export class PortfolioUI
 
         const parsed = this.parsePath(rawPath)
         this.currentRoute = parsed
+        this.lastRouteKey = `${rawPath}${searchStr ? `?${searchStr}` : ''}`
         this.caseStudyIsPreview = false
         this.lightboxGallery = []
         this.lightboxIndex = -1
         this.lightboxImage = null
+        this.lightboxZoomed = false
 
-        if(parsed.type === 'admin')
+        if(parsed.section === 'projects' && parsed.type === 'section')
+            this.applyProjectQueryParams(searchParams)
+
+        if(parsed.type === 'admin' || parsed.type === 'not-found' || parsed.type === 'resume' || parsed.type === 'achievements')
         {
             this.toggleReaderMode(true, { skipRender: true })
             this.renderAccessibleReader()
-            this.updateClassicNavActive(null)
+            this.updateClassicNavActive(parsed.section)
             this.syncSeoMeta()
-            return
-        }
-
-        if(parsed.type === 'not-found')
-        {
-            this.toggleReaderMode(true, { skipRender: true })
-            this.renderAccessibleReader()
-            this.updateClassicNavActive(null)
-            this.syncSeoMeta()
+            if(this.readerContainer)
+            {
+                const savedTop = isPopState ? (this.scrollPositions.get(this.lastRouteKey) || 0) : 0
+                this.readerContainer.scrollTop = savedTop
+            }
             return
         }
 
@@ -346,6 +632,8 @@ export class PortfolioUI
             this.renderAccessibleReader()
             this.updateClassicNavActive('projects')
             this.syncSeoMeta()
+            if(this.readerContainer)
+                this.readerContainer.scrollTop = isPopState ? (this.scrollPositions.get(this.lastRouteKey) || 0) : 0
 
             const result = await portfolioStore.fetchProjectBySlug(parsed.slug, { preview: isPreviewRequest })
             this.caseStudyLoading = false
@@ -372,9 +660,14 @@ export class PortfolioUI
             this.syncSeoMeta()
             requestAnimationFrame(() =>
             {
+                if(isPopState && this.scrollPositions.has(this.lastRouteKey) && this.readerContainer)
+                {
+                    this.readerContainer.scrollTop = this.scrollPositions.get(this.lastRouteKey)
+                    return
+                }
                 const el = this.readerContainer?.querySelector(`#reader-${parsed.section}`)
                 if(el)
-                    el.scrollIntoView({ behavior: this.game.quality?.reducedMotion ? 'auto' : 'smooth', block: 'start' })
+                    el.scrollIntoView({ behavior: this.isReducedMotion ? 'auto' : 'smooth', block: 'start' })
             })
             return
         }
@@ -384,6 +677,8 @@ export class PortfolioUI
         {
             this.renderAccessibleReader()
             this.updateClassicNavActive('home')
+            if(this.readerContainer)
+                this.readerContainer.scrollTop = isPopState ? (this.scrollPositions.get(this.lastRouteKey) || 0) : 0
         }
         this.syncSeoMeta()
     }
@@ -392,7 +687,8 @@ export class PortfolioUI
     {
         window.addEventListener('popstate', () =>
         {
-            this.handlePathChange(window.location.pathname, { push: false })
+            this.saveCurrentScroll()
+            this.handlePathChange(`${window.location.pathname}${window.location.search}`, { push: false, isPopState: true })
         })
 
         if(this.adminNavBtn)
@@ -404,26 +700,51 @@ export class PortfolioUI
                 this.navigateToRoute('/admin')
             })
         }
+
+        for(const routeBtn of document.querySelectorAll('.js-classic-route-btn'))
+        {
+            routeBtn.addEventListener('click', (event) =>
+            {
+                event.preventDefault()
+                this.setMobileNavOpen(false)
+                const route = routeBtn.dataset.route || routeBtn.getAttribute('href')
+                if(route)
+                    this.navigateToRoute(route)
+            })
+        }
     }
 
     enableFallbackMode()
     {
+        this.isWebGLFallbackOverride = true
         this.isReaderMode = true
+        document.documentElement.classList.add('is-portfolio-reader', 'is-webgl-fallback')
         this.renderAccessibleReader()
         this.updateClassicNavActive(this.currentRoute.section || 'home')
     }
 
     setMobileNavOpen(isOpen)
     {
-        this.isMobileNavOpen = Boolean(isOpen)
+        const next = Boolean(isOpen)
+        if(this.isMobileNavOpen === next)
+            return
+        this.isMobileNavOpen = next
         this.classicNavLinks?.classList.toggle('is-mobile-open', this.isMobileNavOpen)
         this.mobileNavToggle?.classList.toggle('is-active', this.isMobileNavOpen)
         this.mobileNavToggle?.setAttribute('aria-expanded', String(this.isMobileNavOpen))
+        if(this.isMobileNavOpen)
+        {
+            const firstLink = this.classicNavLinks?.querySelector('.classic-nav-link:not([hidden])')
+            firstLink?.focus()
+        }
     }
 
     toggleReaderMode(forceState = null, options = {})
     {
         const next = forceState !== null ? forceState : !this.isReaderMode
+        if(!next && !this.isWebGLAvailable)
+            return
+
         this.isReaderMode = Boolean(next)
         document.documentElement.classList.toggle('is-portfolio-reader', this.isReaderMode)
         this.setMobileNavOpen(false)
@@ -437,9 +758,10 @@ export class PortfolioUI
 
         if(this.isReaderMode)
         {
-            if(this.game.menu?.state === 1 || this.game.menu?.state === 2)
+            this.game?.inputs?.releaseAll?.()
+            if(this.game?.menu?.state === 1 || this.game?.menu?.state === 2)
                 this.game.menu.close()
-            if(this.game.modals?.state === 1 || this.game.modals?.state === 2)
+            if(this.game?.modals?.state === 1 || this.game?.modals?.state === 2)
                 this.game.modals.close()
             if(!options.skipRender)
                 this.renderAccessibleReader()
@@ -453,6 +775,8 @@ export class PortfolioUI
             this.currentRoute = { type: 'home', section: 'home', slug: null }
             this.updateClassicNavActive(null)
             this.syncSeoMeta()
+            if(!this.game && typeof this.onEnter3DWorld === 'function')
+                void this.onEnter3DWorld()
         }
     }
 
@@ -491,13 +815,19 @@ export class PortfolioUI
 
         this.setMobileNavOpen(false)
 
-        if(this.isReaderMode || this.game.isWebGLFallback || !PORTFOLIO_SECTIONS.includes(tabName))
+        if(this.isReaderMode || !this.isWebGLAvailable || !PORTFOLIO_SECTIONS.includes(tabName) || !this.game)
         {
-            if(!this.isReaderMode && !this.game.isWebGLFallback && ALL_READER_SECTIONS.includes(tabName))
+            if(!this.isReaderMode && ALL_READER_SECTIONS.includes(tabName))
                 this.toggleReaderMode(true, { skipRender: true })
 
             const sectionTarget = tabName === 'about' ? 'about' : tabName
-            if(this.currentRoute.type === 'project-detail' || this.currentRoute.type === 'admin' || this.currentRoute.type === 'not-found')
+            if(sectionTarget === 'resume' || sectionTarget === 'achievements')
+            {
+                this.navigateToRoute(`/${sectionTarget}`)
+                return
+            }
+
+            if(this.currentRoute.type === 'project-detail' || this.currentRoute.type === 'admin' || this.currentRoute.type === 'not-found' || this.currentRoute.type === 'resume' || this.currentRoute.type === 'achievements')
             {
                 const pathTarget = sectionTarget === 'home' ? '/' : `/${sectionTarget}`
                 if(window.history?.pushState)
@@ -518,12 +848,12 @@ export class PortfolioUI
 
             const targetEl = this.readerContainer?.querySelector(`#reader-${sectionTarget}`)
             if(targetEl)
-                targetEl.scrollIntoView({ behavior: this.game.quality?.reducedMotion ? 'auto' : 'smooth', block: 'start' })
+                targetEl.scrollIntoView({ behavior: this.isReducedMotion ? 'auto' : 'smooth', block: 'start' })
             return
         }
 
         // In 3D drawer mode, 'about' maps to 'home' drawer tab
-        this.game.menu?.open(tabName === 'about' ? 'home' : tabName)
+        this.game?.menu?.open(tabName === 'about' ? 'home' : tabName)
     }
 
     bindClassicNavigation()
@@ -539,6 +869,39 @@ export class PortfolioUI
                         this.navigateToSection(tab)
                 })
             }
+
+            // Mobile menu focus trap + Escape close
+            this.classicNav.addEventListener('keydown', (event) =>
+            {
+                if(!this.isMobileNavOpen)
+                    return
+                if(event.key === 'Escape')
+                {
+                    event.preventDefault()
+                    this.setMobileNavOpen(false)
+                    this.mobileNavToggle?.focus()
+                    return
+                }
+                if(event.key === 'Tab')
+                {
+                    const focusables = [ ...this.classicNav.querySelectorAll('a:not([hidden]), button:not([hidden])') ]
+                        .filter(el => el.offsetParent !== null)
+                    if(!focusables.length)
+                        return
+                    const first = focusables[0]
+                    const last = focusables[focusables.length - 1]
+                    if(event.shiftKey && document.activeElement === first)
+                    {
+                        event.preventDefault()
+                        last.focus()
+                    }
+                    else if(!event.shiftKey && document.activeElement === last)
+                    {
+                        event.preventDefault()
+                        first.focus()
+                    }
+                }
+            })
         }
 
         if(this.mobileNavToggle)
@@ -564,15 +927,279 @@ export class PortfolioUI
             })
         }
 
+        if(this.themeToggleBtn)
+        {
+            this.themeToggleBtn.addEventListener('click', () =>
+            {
+                this.toggleReaderTheme()
+            })
+        }
+
+        if(this.cmdPaletteBtn)
+        {
+            this.cmdPaletteBtn.addEventListener('click', () =>
+            {
+                this.openCommandPalette()
+            })
+        }
+
         const skipFocusBtn = document.querySelector('.js-open-reader-focus')
         if(skipFocusBtn)
         {
             skipFocusBtn.addEventListener('click', (event) =>
             {
                 event.preventDefault()
-                if(!this.isReaderMode && !this.game.isWebGLFallback)
+                if(!this.isReaderMode && this.isWebGLAvailable)
                     this.toggleReaderMode(true)
                 this.readerContainer?.focus()
+            })
+        }
+    }
+
+    bindCommandPaletteGlobals()
+    {
+        window.addEventListener('keydown', (event) =>
+        {
+            if((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')
+            {
+                event.preventDefault()
+                event.stopPropagation()
+                if(this.isCommandPaletteOpen)
+                    this.closeCommandPalette()
+                else
+                    this.openCommandPalette()
+            }
+            else if(event.key === 'Escape' && this.isCommandPaletteOpen)
+            {
+                event.preventDefault()
+                event.stopPropagation()
+                this.closeCommandPalette()
+            }
+        })
+    }
+
+    getCommandPaletteItems()
+    {
+        const { projects, skills } = this.getState()
+        const publishedProjects = projects.filter(p => p.published !== false)
+        const items = [
+            { kind: 'Route', title: 'Portfolio Home', subtitle: 'Classic Reader overview', action: () => this.navigateToRoute('/') },
+            { kind: 'Section', title: 'About Sanjaya', subtitle: 'Background, NIBM studies & freelance practice', action: () => this.navigateToSection('about') },
+            { kind: 'Route', title: `All Projects (${publishedProjects.length})`, subtitle: 'Full catalogue & gallery', action: () => this.navigateToRoute('/projects') },
+            { kind: 'Section', title: 'Skills Explorer', subtitle: 'Grouped technologies & project links', action: () => this.navigateToSection('skills') },
+            { kind: 'Section', title: 'Journey Timeline', subtitle: 'Academic & career milestones', action: () => this.navigateToSection('journey') },
+            { kind: 'Section', title: 'Services', subtitle: 'Established & exploratory engineering scope', action: () => this.navigateToSection('services') },
+            { kind: 'Route', title: 'Resume & CV', subtitle: 'Structured printable CV & downloadable PDFs', action: () => this.navigateToRoute('/resume') },
+            { kind: 'Section', title: 'Contact & Inquiry Form', subtitle: 'Email, telephone & direct message', action: () => this.navigateToSection('contact') },
+            { kind: 'Section', title: 'Portfolio Quick Guide', subtitle: '10 verified questions & answers', action: () => this.navigateToSection('guide') }
+        ]
+
+        if(this.hasAchievementsOrCertifications())
+            items.push({ kind: 'Route', title: 'Achievements & Certifications', subtitle: 'Verified certificates & awards', action: () => this.navigateToRoute('/achievements') })
+
+        if(this.isWebGLAvailable)
+            items.push({
+                kind: '3D Mode',
+                title: this.isReaderMode ? 'Enter 3D Driving World' : 'Switch to Classic Website',
+                subtitle: 'Toggle interactive 3D world vs Classic Reader',
+                action: () => this.toggleReaderMode()
+            })
+
+        if(this.isAdminAuthenticated)
+            items.push({ kind: 'Admin', title: 'Admin CMS Dashboard', subtitle: 'Manage projects, profile, media & messages', action: () => this.navigateToRoute('/admin') })
+
+        for(const p of publishedProjects)
+        {
+            items.push({
+                kind: 'Project',
+                title: `${formatProjectNumber(p)} · ${p.title}`,
+                subtitle: `${p.category} · ${(p.technologies || []).slice(0, 4).join(', ')}`,
+                keywords: `${p.shortDescription || ''} ${(p.technologies || []).join(' ')} ${p.status || ''}`,
+                action: () => this.navigateToRoute(`/projects/${encodeURIComponent(p.slug || p.id)}`)
+            })
+        }
+
+        for(const group of skills)
+        {
+            for(const skill of (group.skills || []))
+            {
+                items.push({
+                    kind: 'Skill',
+                    title: skill,
+                    subtitle: group.category,
+                    action: () =>
+                    {
+                        this.selectedSkillName = skill
+                        this.navigateToSection('skills', { category: group.id })
+                    }
+                })
+            }
+        }
+
+        for(const qa of quickGuideData)
+        {
+            items.push({
+                kind: 'Guide',
+                title: qa.question,
+                subtitle: qa.answer.slice(0, 90) + '…',
+                action: () =>
+                {
+                    this.openGuideIds.add(qa.id)
+                    this.navigateToSection('guide')
+                }
+            })
+        }
+
+        const q = this.commandQuery.trim().toLowerCase()
+        if(!q)
+            return items.slice(0, 14)
+
+        return items.filter((item) =>
+            `${item.kind} ${item.title} ${item.subtitle || ''} ${item.keywords || ''}`.toLowerCase().includes(q)
+        ).slice(0, 18)
+    }
+
+    openCommandPalette()
+    {
+        this.game?.inputs?.releaseAll?.()
+        this.commandReturnFocus = document.activeElement
+        this.isCommandPaletteOpen = true
+        this.commandQuery = ''
+        this.commandActiveIndex = 0
+        this.renderCommandPaletteModal()
+    }
+
+    closeCommandPalette()
+    {
+        this.isCommandPaletteOpen = false
+        const host = document.getElementById('cmd-palette-host')
+        if(host)
+            host.innerHTML = ''
+        this.commandReturnFocus?.focus?.()
+        this.commandReturnFocus = null
+    }
+
+    renderCommandPaletteModal()
+    {
+        let host = document.getElementById('cmd-palette-host')
+        if(!host)
+        {
+            host = document.createElement('div')
+            host.id = 'cmd-palette-host'
+            document.body.appendChild(host)
+        }
+
+        if(!this.isCommandPaletteOpen)
+        {
+            host.innerHTML = ''
+            return
+        }
+
+        const results = this.getCommandPaletteItems()
+        if(this.commandActiveIndex >= results.length)
+            this.commandActiveIndex = Math.max(0, results.length - 1)
+
+        host.innerHTML = /* html */`
+            <div class="cmd-palette-backdrop js-cmd-backdrop" role="dialog" aria-modal="true" aria-label="Search portfolio">
+                <div class="cmd-palette-modal">
+                    <div class="cmd-palette-input-row">
+                        <span class="cmd-palette-icon" aria-hidden="true">&#8981;</span>
+                        <input
+                            type="search"
+                            class="cmd-palette-input js-cmd-input"
+                            placeholder="Search projects, skills, sections, or type a route..."
+                            aria-label="Search portfolio"
+                            value="${escapeHtml(this.commandQuery)}"
+                        />
+                        <button type="button" class="portfolio-chip-btn is-subtle js-cmd-close">Esc</button>
+                    </div>
+                    <div class="cmd-palette-results js-cmd-results" role="listbox">
+                        ${results.length ? results.map((item, idx) => /* html */`
+                            <button
+                                type="button"
+                                role="option"
+                                aria-selected="${String(idx === this.commandActiveIndex)}"
+                                class="cmd-palette-item js-cmd-item ${idx === this.commandActiveIndex ? 'is-active' : ''}"
+                                data-cmd-idx="${idx}"
+                            >
+                                <span class="cmd-item-kind">${escapeHtml(item.kind)}</span>
+                                <span class="cmd-item-main">
+                                    <strong>${escapeHtml(item.title)}</strong>
+                                    ${item.subtitle ? `<small>${escapeHtml(item.subtitle)}</small>` : ''}
+                                </span>
+                            </button>
+                        `).join('') : '<div class="cmd-palette-empty">No matching projects, skills, or routes found.</div>'}
+                    </div>
+                </div>
+            </div>
+        `
+
+        const backdrop = host.querySelector('.js-cmd-backdrop')
+        const input = host.querySelector('.js-cmd-input')
+        const closeBtn = host.querySelector('.js-cmd-close')
+
+        const activateItem = (idx) =>
+        {
+            const target = results[idx]
+            this.closeCommandPalette()
+            target?.action?.()
+        }
+
+        if(backdrop)
+        {
+            backdrop.addEventListener('click', (event) =>
+            {
+                if(event.target === backdrop)
+                    this.closeCommandPalette()
+            })
+        }
+
+        if(closeBtn)
+            closeBtn.addEventListener('click', () => this.closeCommandPalette())
+
+        for(const btn of host.querySelectorAll('.js-cmd-item'))
+        {
+            btn.addEventListener('click', () => activateItem(Number(btn.dataset.cmdIdx || 0)))
+        }
+
+        if(input)
+        {
+            input.focus()
+            input.setSelectionRange(input.value.length, input.value.length)
+            input.addEventListener('input', () =>
+            {
+                this.commandQuery = input.value
+                this.commandActiveIndex = 0
+                this.renderCommandPaletteModal()
+            })
+            input.addEventListener('keydown', (event) =>
+            {
+                if(event.key !== 'Escape')
+                    event.stopPropagation()
+
+                if(event.key === 'ArrowDown')
+                {
+                    event.preventDefault()
+                    if(results.length)
+                    {
+                        this.commandActiveIndex = (this.commandActiveIndex + 1) % results.length
+                        this.renderCommandPaletteModal()
+                    }
+                }
+                else if(event.key === 'ArrowUp')
+                {
+                    event.preventDefault()
+                    if(results.length)
+                    {
+                        this.commandActiveIndex = (this.commandActiveIndex - 1 + results.length) % results.length
+                        this.renderCommandPaletteModal()
+                    }
+                }
+                else if(event.key === 'Enter' && results.length)
+                {
+                    event.preventDefault()
+                    activateItem(this.commandActiveIndex)
+                }
             })
         }
     }
@@ -584,7 +1211,7 @@ export class PortfolioUI
             const clean = window.location.hash.replace(/^#/, '').replace(/^reader-/, '')
             if(PORTFOLIO_SECTIONS.includes(clean))
             {
-                if(!this.isReaderMode && !this.game.isWebGLFallback)
+                if(!this.isReaderMode && this.isWebGLAvailable)
                     this.toggleReaderMode(true)
                 this.navigateToSection(clean)
             }
@@ -603,12 +1230,12 @@ export class PortfolioUI
 
     bindMenuTracking()
     {
-        if(!this.game.menu)
+        if(!this.game?.menu)
             return
 
         this.game.menu.events.on('open', () =>
         {
-            const activeName = this.game.menu.current?.name
+            const activeName = this.game?.menu?.current?.name
             if(activeName)
             {
                 this.recordDiscovery('section', activeName)
@@ -618,7 +1245,7 @@ export class PortfolioUI
 
         this.game.menu.events.on('close', () =>
         {
-            if(!this.isReaderMode && !this.game.isWebGLFallback)
+            if(!this.isReaderMode && this.isWebGLAvailable)
                 this.updateClassicNavActive(null)
         })
     }
@@ -628,7 +1255,7 @@ export class PortfolioUI
         if(!this.classicNav)
             return
 
-        for(const button of this.classicNav.querySelectorAll('.js-classic-nav-link'))
+        for(const button of this.classicNav.querySelectorAll('.js-classic-nav-link, .js-classic-route-btn'))
         {
             const isActive = Boolean(activeName && button.dataset.tab === activeName)
             button.classList.toggle('is-active', isActive)
@@ -658,6 +1285,7 @@ export class PortfolioUI
         const readerSlot = this.readerContainer?.querySelector('.js-reader-projects-mount')
         if(readerSlot)
             this.renderProjectsInto(readerSlot, { isReader: true })
+        this.syncProjectFilterUrl()
     }
 
     renderSkillsAllViews()
@@ -673,7 +1301,7 @@ export class PortfolioUI
         this.renderQuickGuide()
         const readerSlot = this.readerContainer?.querySelector('.js-reader-guide-mount')
         if(readerSlot)
-            this.renderQuickGuideInto(readerSlot)
+            this.renderQuickGuideInto(readerSlot, { isReader: true })
     }
 
     getDiscoveryMarkup()
@@ -771,16 +1399,17 @@ export class PortfolioUI
         `
     }
 
-    getSafeMediaMarkup(url, alt, wrapperClass = 'portfolio-card-thumb', fallbackLabel = 'Preview unavailable')
+    getSafeMediaMarkup(url, alt, wrapperClass = 'portfolio-card-thumb', fallbackLabel = 'Project overview', badge = '')
     {
         const cleanUrl = sanitizeHref(url)
+        const monogram = escapeHtml(badge || getInitials(fallbackLabel || alt))
         if(!cleanUrl)
         {
             return /* html */`
                 <div class="${escapeHtml(wrapperClass)} is-missing-media">
-                    <div class="media-fallback-box" role="img" aria-label="${escapeHtml(alt || fallbackLabel)}">
-                        <span class="media-fallback-kicker">MEDIA PLACEHOLDER</span>
-                        <span class="media-fallback-label">${escapeHtml(alt || fallbackLabel)}</span>
+                    <div class="media-fallback-box media-monogram-box" role="img" aria-label="${escapeHtml(alt || fallbackLabel)}">
+                        <span class="media-monogram-mark" aria-hidden="true">${monogram}</span>
+                        <span class="media-fallback-label">${escapeHtml(fallbackLabel || alt)}</span>
                     </div>
                 </div>
             `
@@ -789,9 +1418,9 @@ export class PortfolioUI
         return /* html */`
             <div class="${escapeHtml(wrapperClass)}">
                 <img src="${escapeHtml(cleanUrl)}" alt="${escapeHtml(alt || 'Project preview')}" loading="lazy" class="js-resilient-img" />
-                <div class="media-fallback-box is-hidden js-img-fallback" aria-hidden="true">
-                    <span class="media-fallback-kicker">IMAGE UNAVAILABLE</span>
-                    <span class="media-fallback-label">${escapeHtml(alt || fallbackLabel)}</span>
+                <div class="media-fallback-box media-monogram-box is-hidden js-img-fallback" aria-hidden="true">
+                    <span class="media-monogram-mark" aria-hidden="true">${monogram}</span>
+                    <span class="media-fallback-label">${escapeHtml(fallbackLabel || alt)}</span>
                 </div>
             </div>
         `
@@ -885,7 +1514,7 @@ export class PortfolioUI
                 <button type="button" class="portfolio-chip-btn js-open-menu" data-tab="contact">Contact</button>
                 ${resumeUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(resumeUrl)}" target="_blank" rel="noreferrer" download>Download Resume</a>` : ''}
                 ${fullCvUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(fullCvUrl)}" target="_blank" rel="noreferrer" download>Download Full CV</a>` : ''}
-                ${!this.game.isWebGLFallback ? `<button type="button" class="portfolio-chip-btn js-teleport" data-respawn="projects">Drive to Projects</button>` : ''}
+                ${this.isWebGLAvailable ? `<button type="button" class="portfolio-chip-btn js-teleport" data-respawn="projects">Drive to Projects</button>` : ''}
             </div>
 
             <div>
@@ -924,7 +1553,7 @@ export class PortfolioUI
         })
     }
 
-    renderProjectCardsMarkup(projectsList, { isReader = false } = {})
+    renderProjectCardsMarkup(projectsList, { isReader = false, cardClass = '' } = {})
     {
         const { projects } = this.getState()
         const publishedTotal = projects.filter(p => p.published !== false).length
@@ -949,15 +1578,16 @@ export class PortfolioUI
                 const num = escapeHtml(formatProjectNumber(project, idx))
 
                 return /* html */`
-                    <article class="portfolio-card spotlight-card js-spotlight-card ${project.featured ? 'is-featured' : ''}">
+                    <article class="portfolio-card spotlight-card js-spotlight-card ${project.featured ? 'is-featured' : ''} ${cardClass}">
                         <div class="portfolio-card-grid">
-                            ${this.getSafeMediaMarkup(thumbSrc, `${project.coverImageAlt || project.title}`, 'portfolio-card-thumb', `${project.title} preview`)}
+                            ${this.getSafeMediaMarkup(thumbSrc, `${project.coverImageAlt || project.title}`, 'portfolio-card-thumb', `${project.title}`, num)}
                             <div class="portfolio-card-body">
                                 <div class="portfolio-card-meta-row">
                                     <div class="portfolio-card-meta-left">
                                         <span class="portfolio-project-number">${num}</span>
                                         <span class="portfolio-meta-sep" aria-hidden="true">/</span>
                                         <span class="portfolio-category-label">${escapeHtml(project.category)}</span>
+                                        ${project.teamType ? `<span class="portfolio-meta-sep" aria-hidden="true">&middot;</span><span class="portfolio-team-badge">${escapeHtml(project.teamType)}</span>` : ''}
                                     </div>
                                     <div class="portfolio-card-meta-right">
                                         <span class="portfolio-status-tag ${getStatusClass(project.statusType)}">${escapeHtml(project.status)}</span>
@@ -985,6 +1615,129 @@ export class PortfolioUI
             .join('')
     }
 
+    renderFeaturedCarouselMarkup(featuredProjects)
+    {
+        if(!featuredProjects.length)
+            return ''
+
+        return /* html */`
+            <div class="featured-carousel-shell">
+                <div class="featured-carousel-head">
+                    <div>
+                        <h2 id="reader-featured-heading">Featured Projects (${featuredProjects.length})</h2>
+                        <p class="portfolio-section-note" style="margin-bottom: 0;">Highlighted client systems, academic builds, and interactive products — drag or arrow-key through, or open any case study.</p>
+                    </div>
+                    <div class="featured-carousel-controls">
+                        <button type="button" class="portfolio-chip-btn is-subtle js-carousel-prev" aria-label="Previous featured project">&larr; Prev</button>
+                        <button type="button" class="portfolio-chip-btn is-subtle js-carousel-next" aria-label="Next featured project">Next &rarr;</button>
+                        <a href="/projects" class="portfolio-chip-btn is-primary js-footer-route" data-route="/projects">View All Projects &rarr;</a>
+                    </div>
+                </div>
+                <div class="featured-snap-track js-featured-track" tabindex="0" role="region" aria-label="Featured Projects Carousel">
+                    ${featuredProjects.map((project, idx) =>
+                    {
+                        const gallery = resolveProjectImages(project)
+                        const thumbSrc = project.coverImageUrl || gallery[0]?.url || null
+                        const liveUrl = sanitizeHref(project.liveUrl)
+                        const repoUrl = sanitizeHref(project.repoUrl)
+                        const slug = escapeHtml(project.slug || project.id)
+                        const num = escapeHtml(formatProjectNumber(project, idx))
+
+                        return /* html */`
+                            <article class="featured-snap-card spotlight-card js-spotlight-card">
+                                <div class="featured-snap-top">
+                                    <span class="featured-snap-number">${num}</span>
+                                    <div class="portfolio-card-meta-right">
+                                        ${project.teamType ? `<span class="portfolio-team-badge">${escapeHtml(project.teamType)}</span>` : ''}
+                                        <span class="portfolio-status-tag ${getStatusClass(project.statusType)}">${escapeHtml(project.status)}</span>
+                                    </div>
+                                </div>
+                                ${this.getSafeMediaMarkup(thumbSrc, `${project.coverImageAlt || project.title}`, 'featured-snap-media', project.title, num)}
+                                <div class="featured-snap-body">
+                                    <div class="portfolio-category-label">${escapeHtml(project.category)} &middot; ${escapeHtml(project.year || project.projectDate || '')}</div>
+                                    <h3 class="portfolio-card-title">${escapeHtml(project.title)}</h3>
+                                    <p class="portfolio-card-desc">${escapeHtml(project.shortDescription || project.shortSummary || project.overview)}</p>
+                                    <div class="portfolio-tech-list">
+                                        ${(project.technologies || []).slice(0, 5).map(tech => `<span class="portfolio-tech-item">${escapeHtml(tech)}</span>`).join('')}
+                                    </div>
+                                    <div class="portfolio-actions">
+                                        <a href="/projects/${slug}" class="portfolio-chip-btn is-primary js-open-case-study" data-slug="${slug}">Read Case Study</a>
+                                        ${liveUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(liveUrl)}" target="_blank" rel="noreferrer">Live Demo</a>` : ''}
+                                        ${repoUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(repoUrl)}" target="_blank" rel="noreferrer">GitHub</a>` : ''}
+                                    </div>
+                                </div>
+                            </article>
+                        `
+                    }).join('')}
+                </div>
+            </div>
+        `
+    }
+
+    bindFeaturedCarousel(root)
+    {
+        const track = root.querySelector('.js-featured-track')
+        const prevBtn = root.querySelector('.js-carousel-prev')
+        const nextBtn = root.querySelector('.js-carousel-next')
+        if(!track)
+            return
+
+        const getStep = () =>
+        {
+            const firstCard = track.querySelector('.featured-snap-card')
+            return firstCard ? firstCard.getBoundingClientRect().width + 14 : 360
+        }
+
+        const behavior = this.isReducedMotion ? 'auto' : 'smooth'
+        if(prevBtn)
+            prevBtn.addEventListener('click', () => track.scrollBy({ left: -getStep(), behavior }))
+        if(nextBtn)
+            nextBtn.addEventListener('click', () => track.scrollBy({ left: getStep(), behavior }))
+
+        track.addEventListener('keydown', (event) =>
+        {
+            if(event.key === 'ArrowRight')
+            {
+                event.preventDefault()
+                track.scrollBy({ left: getStep(), behavior })
+            }
+            else if(event.key === 'ArrowLeft')
+            {
+                event.preventDefault()
+                track.scrollBy({ left: -getStep(), behavior })
+            }
+        })
+
+        // Pointer drag scroll on desktop
+        let isDragging = false
+        let startX = 0
+        let scrollLeft = 0
+        track.addEventListener('pointerdown', (event) =>
+        {
+            if(event.target.closest('a, button'))
+                return
+            isDragging = true
+            startX = event.clientX
+            scrollLeft = track.scrollLeft
+            track.classList.add('is-grabbing')
+        })
+        track.addEventListener('pointermove', (event) =>
+        {
+            if(!isDragging)
+                return
+            const dx = event.clientX - startX
+            track.scrollLeft = scrollLeft - dx
+        })
+        const stopDrag = () =>
+        {
+            isDragging = false
+            track.classList.remove('is-grabbing')
+        }
+        track.addEventListener('pointerup', stopDrag)
+        track.addEventListener('pointercancel', stopDrag)
+        track.addEventListener('pointerleave', stopDrag)
+    }
+
     renderCrossGalleryMarkup(publishedProjects)
     {
         const galleryItems = buildCrossProjectGallery(publishedProjects)
@@ -1008,7 +1761,7 @@ export class PortfolioUI
                             data-gallery-index="${idx}"
                             aria-label="Inspect ${escapeHtml(item.projectTitle)}: ${escapeHtml(item.caption)}"
                         >
-                            ${this.getSafeMediaMarkup(item.url, item.alt, 'project-gallery-thumb', item.projectTitle)}
+                            ${this.getSafeMediaMarkup(item.url, item.alt, 'project-gallery-thumb', item.projectTitle, item.projectNumber)}
                             <span class="project-gallery-meta">
                                 <span class="project-gallery-num">${escapeHtml(item.projectNumber)} &middot; ${escapeHtml(item.projectTitle)}</span>
                                 <span class="project-gallery-cap">${escapeHtml(item.caption)}</span>
@@ -1110,6 +1863,7 @@ export class PortfolioUI
             {
                 this.projectSearchQuery = searchInput.value
                 this.updateProjectResultsOnly(container)
+                this.syncProjectFilterUrl()
             })
         }
 
@@ -1165,7 +1919,7 @@ export class PortfolioUI
                     alt: item.alt,
                     caption: `${item.projectNumber} · ${item.projectTitle} — ${item.caption}`,
                     projectSlug: item.projectSlug
-                })), idx)
+                })), idx, tile)
             })
         }
 
@@ -1231,9 +1985,9 @@ export class PortfolioUI
                 const slug = link.dataset.slug || link.getAttribute('href')?.replace(/^\/projects\//, '')
                 if(slug)
                 {
-                    if(this.game.modals?.state === 1 || this.game.modals?.state === 2)
+                    if(this.game?.modals?.state === 1 || this.game?.modals?.state === 2)
                         this.game.modals.close()
-                    if(this.game.menu?.state === 1 || this.game.menu?.state === 2)
+                    if(this.game?.menu?.state === 1 || this.game?.menu?.state === 2)
                         this.game.menu.close()
                     this.navigateToRoute(`/projects/${encodeURIComponent(slug)}`)
                 }
@@ -1347,7 +2101,7 @@ export class PortfolioUI
         container.innerHTML = /* html */`
             ${headingTag}
             <p class="portfolio-section-note">
-                Verified technical capabilities grouped by category. Select any category or technology card to inspect related projects and services.
+                Verified technical capabilities grouped by domain. Select any category or technology card to inspect related projects and services.
             </p>
             <div class="portfolio-filter-row" role="group" aria-label="Skill category filter">${categoryFiltersHtml}</div>
             ${inspectorHtml}
@@ -1411,8 +2165,8 @@ export class PortfolioUI
                         ${imgUrl ? `
                             <div class="milestone-media-preview">
                                 <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" class="js-resilient-img" />
-                                <div class="media-fallback-box is-hidden js-img-fallback" aria-hidden="true">
-                                    <span class="media-fallback-kicker">MILESTONE VISUAL</span>
+                                <div class="media-fallback-box media-monogram-box is-hidden js-img-fallback" aria-hidden="true">
+                                    <span class="media-monogram-mark" aria-hidden="true">${num}</span>
                                     <span class="media-fallback-label">${escapeHtml(item.title)}</span>
                                 </div>
                             </div>
@@ -1444,7 +2198,7 @@ export class PortfolioUI
             <div class="portfolio-timeline">${this.getTimelineMarkup()}</div>
 
             <div class="portfolio-actions">
-                ${!this.game.isWebGLFallback ? `<button type="button" class="portfolio-chip-btn js-teleport" data-respawn="career">Drive to 3D Milestones</button>` : ''}
+                ${this.isWebGLAvailable ? `<button type="button" class="portfolio-chip-btn js-teleport" data-respawn="career">Drive to 3D Milestones</button>` : ''}
                 <button type="button" class="portfolio-chip-btn js-open-menu" data-tab="services">View Services</button>
                 <button type="button" class="portfolio-chip-btn js-open-menu" data-tab="contact">Direct Contact</button>
             </div>
@@ -1459,6 +2213,7 @@ export class PortfolioUI
         const { profile } = this.getState()
         const details = profile.aboutDetails || {}
         const interests = Array.isArray(details.interests) ? details.interests : []
+        const hobbies = Array.isArray(profile.hobbies) ? profile.hobbies : []
         return /* html */`
             <div class="about-details-grid">
                 ${details.background ? `
@@ -1485,6 +2240,14 @@ export class PortfolioUI
                     <div class="portfolio-card about-detail-card">
                         <div class="portfolio-card-meta-row"><span class="portfolio-category-label">Future Goals</span></div>
                         <p class="portfolio-card-desc" style="margin-bottom: 0;">${escapeHtml(details.futureGoals)}</p>
+                    </div>
+                ` : ''}
+                ${hobbies.length ? `
+                    <div class="portfolio-card about-detail-card">
+                        <div class="portfolio-card-meta-row"><span class="portfolio-category-label">Hobbies &amp; Creative Pursuits</span></div>
+                        <div class="portfolio-tech-list" style="margin-bottom: 0;">
+                            ${hobbies.map(h => `<span class="portfolio-tech-item">${escapeHtml(h)}</span>`).join('')}
+                        </div>
                     </div>
                 ` : ''}
             </div>
@@ -1569,6 +2332,84 @@ export class PortfolioUI
         }
     }
 
+    getVerifiedStatsMarkup()
+    {
+        const { projects, skills, journey, services } = this.getState()
+        const publishedCount = projects.filter(p => p.published !== false).length
+        const stats = [
+            { label: 'Published Projects', value: publishedCount },
+            { label: 'Skill Categories', value: skills.length },
+            { label: 'Verified Milestones', value: journey.length },
+            { label: 'Service Areas', value: services.length }
+        ]
+
+        return /* html */`
+            <div class="reader-stats-strip js-stats-strip">
+                ${stats.map(s => /* html */`
+                    <div class="reader-stat-card">
+                        <strong class="reader-stat-num js-stat-count" data-target="${s.value}">${this.statsAnimated ? s.value : 0}</strong>
+                        <span>${escapeHtml(s.label)}</span>
+                    </div>
+                `).join('')}
+            </div>
+        `
+    }
+
+    bindStatCounters(root)
+    {
+        if(this.statObserver)
+        {
+            this.statObserver.disconnect()
+            this.statObserver = null
+        }
+        const strip = root.querySelector('.js-stats-strip')
+        if(!strip || this.statsAnimated)
+            return
+
+        const runCountUp = () =>
+        {
+            this.statsAnimated = true
+            const reduced = this.isReducedMotion
+            for(const el of strip.querySelectorAll('.js-stat-count'))
+            {
+                const target = Number(el.dataset.target || 0)
+                if(reduced || target <= 0)
+                {
+                    el.textContent = String(target)
+                    continue
+                }
+                const start = performance.now()
+                const duration = 550
+                const tick = (now) =>
+                {
+                    const t = Math.min(1, (now - start) / duration)
+                    el.textContent = String(Math.round(target * (1 - Math.pow(1 - t, 3))))
+                    if(t < 1)
+                        requestAnimationFrame(tick)
+                    else
+                        el.textContent = String(target)
+                }
+                requestAnimationFrame(tick)
+            }
+        }
+
+        if(typeof IntersectionObserver === 'undefined')
+        {
+            runCountUp()
+            return
+        }
+
+        this.statObserver = new IntersectionObserver((entries) =>
+        {
+            if(entries.some(e => e.isIntersecting))
+            {
+                runCountUp()
+                this.statObserver?.disconnect()
+            }
+        }, { threshold: 0.25 })
+        this.statObserver.observe(strip)
+    }
+
     getHighlightsMarkup()
     {
         const { profile } = this.getState()
@@ -1593,22 +2434,20 @@ export class PortfolioUI
         `
     }
 
-    getCertificationsMarkup()
+    renderCredentialCards(items = [], emptyHeading = 'Academic & Credential Record')
     {
-        const { profile } = this.getState()
-        const certs = Array.isArray(profile.certifications) ? profile.certifications : []
-        if(!certs.length)
+        if(!items.length)
         {
             return /* html */`
                 <div class="portfolio-card certification-ready-card">
                     <div class="portfolio-card-meta-row">
-                        <span class="portfolio-category-label">Academic &amp; Credential Record</span>
+                        <span class="portfolio-category-label">${escapeHtml(emptyHeading)}</span>
                         <span class="portfolio-meta-sep" aria-hidden="true">&middot;</span>
                         <span class="portfolio-status-tag is-coursework">Verified Standing</span>
                     </div>
                     <div class="portfolio-card-title">Formal Studies at NIBM &amp; Shipped Software Systems</div>
                     <p class="portfolio-card-desc" style="margin-bottom: 0;">
-                        No third-party certificates are fabricated or listed prematurely. Active academic credentials are anchored in ongoing Software Engineering studies at NIBM, Sri Lanka (2024 – Present), paired directly with inspectable project case studies. Verified external certificates uploaded in the future appear automatically in this structure.
+                        No third-party certificates or awards are fabricated. Active academic work is anchored in ongoing Software Engineering studies at NIBM, Sri Lanka (2024 – Present), alongside verified project case studies. Records added in Admin CMS appear automatically here.
                     </p>
                 </div>
             `
@@ -1616,27 +2455,59 @@ export class PortfolioUI
 
         return /* html */`
             <div class="reader-cards-grid">
-                ${certs.map((cert) =>
+                ${items.map((item) =>
                 {
-                    const verifyUrl = sanitizeHref(cert.verificationUrl)
-                    const assetUrl = sanitizeHref(cert.assetUrl)
+                    const verifyUrl = sanitizeHref(item.credentialUrl || item.verificationUrl)
+                    const imgUrl = sanitizeHref(item.imageUrl || item.assetUrl)
+                    const title = item.title || item.name
+                    const period = item.period || item.date
                     return /* html */`
-                        <div class="portfolio-card">
-                            <div class="portfolio-card-meta-row">
-                                <span class="portfolio-category-label">${escapeHtml(cert.issuer || 'Credential')}</span>
-                                ${cert.date ? `<span class="portfolio-meta-sep" aria-hidden="true">&middot;</span><span class="portfolio-status-tag is-personal">${escapeHtml(cert.date)}</span>` : ''}
+                        <div class="portfolio-card spotlight-card js-spotlight-card">
+                            ${imgUrl ? this.getSafeMediaMarkup(imgUrl, title, 'portfolio-card-thumb', title) : ''}
+                            <div class="portfolio-card-meta-row" ${imgUrl ? 'style="margin-top: 8px;"' : ''}>
+                                <span class="portfolio-category-label">${escapeHtml(item.issuer || 'Verified Record')}</span>
+                                ${period ? `<span class="portfolio-status-tag is-personal">${escapeHtml(period)}</span>` : ''}
                             </div>
-                            <div class="portfolio-card-title">${escapeHtml(cert.name)}</div>
-                            ${cert.credentialId ? `<p class="portfolio-card-desc">Credential ID: ${escapeHtml(cert.credentialId)}</p>` : ''}
-                            ${(verifyUrl || assetUrl) ? `
+                            <div class="portfolio-card-title">${escapeHtml(title)}</div>
+                            ${item.description ? `<p class="portfolio-card-desc">${escapeHtml(item.description)}</p>` : ''}
+                            ${verifyUrl ? `
                                 <div class="portfolio-actions">
-                                    ${verifyUrl ? `<a href="${escapeHtml(verifyUrl)}" class="portfolio-chip-btn is-primary" target="_blank" rel="noreferrer">Verify Credential</a>` : ''}
-                                    ${assetUrl ? `<a href="${escapeHtml(assetUrl)}" class="portfolio-chip-btn is-subtle" target="_blank" rel="noreferrer">View Certificate</a>` : ''}
+                                    <a href="${escapeHtml(verifyUrl)}" class="portfolio-chip-btn is-primary" target="_blank" rel="noreferrer">Verify Record</a>
                                 </div>
                             ` : ''}
                         </div>
                     `
                 }).join('')}
+            </div>
+        `
+    }
+
+    getCertificationsMarkup()
+    {
+        const { profile } = this.getState()
+        const certs = Array.isArray(profile.certifications) ? profile.certifications : []
+        return this.renderCredentialCards(certs, 'Academic & Credential Record')
+    }
+
+    getMarqueeMarkup()
+    {
+        const { skills } = this.getState()
+        const allTech = []
+        for(const group of skills)
+        {
+            for(const item of (group.skills || []))
+                allTech.push(item)
+        }
+        if(!allTech.length)
+            return ''
+
+        const rowHtml = allTech.map(t => `<span class="marquee-pill">${escapeHtml(t)}</span>`).join('')
+        return /* html */`
+            <div class="reader-marquee-wrap" aria-label="Core technologies and tools">
+                <div class="reader-marquee-track">
+                    <div class="reader-marquee-group">${rowHtml}</div>
+                    <div class="reader-marquee-group" aria-hidden="true">${rowHtml}</div>
+                </div>
             </div>
         `
     }
@@ -1887,7 +2758,7 @@ export class PortfolioUI
                 ${escapeHtml(profile.title)} &middot; ${escapeHtml(profile.location)} &middot; Languages: ${escapeHtml((profile.languages || []).join(' & '))}.
             </p>
             ${this.getContactBlockMarkup()}
-            ${!this.game.isWebGLFallback ? `
+            ${this.isWebGLAvailable ? `
                 <div class="portfolio-actions">
                     <button type="button" class="portfolio-chip-btn js-teleport" data-respawn="social">Drive to 3D Social Hub</button>
                 </div>
@@ -2050,16 +2921,16 @@ export class PortfolioUI
                 }
                 else if(type === 'modal' && target)
                 {
-                    this.game.modals?.open(target)
+                    this.game?.modals?.open(target)
                 }
-                else if(type === 'teleport' && target && !this.game.isWebGLFallback)
+                else if(type === 'teleport' && target && this.isWebGLAvailable)
                 {
                     if(this.isReaderMode)
                         this.toggleReaderMode(false)
-                    this.game.menu?.close()
-                    this.game.player?.respawn(target, () =>
+                    this.game?.menu?.close()
+                    this.game?.player?.respawn(target, () =>
                     {
-                        if(this.game.view)
+                        if(this.game?.view)
                             this.game.view.focusPoint.isTracking = true
                     })
                 }
@@ -2173,7 +3044,7 @@ export class PortfolioUI
                 <span class="portfolio-status-tag ${getStatusClass(project.statusType)}">${escapeHtml(project.status)}</span>
             </div>
 
-            ${this.getSafeMediaMarkup(previewImage, project.coverImageAlt || project.title, 'project-detail-preview', `${project.title} preview`)}
+            ${this.getSafeMediaMarkup(previewImage, project.coverImageAlt || project.title, 'project-detail-preview', `${project.title} preview`, num)}
 
             <p class="text">${escapeHtml(project.overview)}</p>
 
@@ -2229,7 +3100,7 @@ export class PortfolioUI
         {
             browseBtn.addEventListener('click', () =>
             {
-                this.game.modals?.close()
+                this.game?.modals?.close()
                 this.navigateToSection('projects')
             })
         }
@@ -2239,11 +3110,11 @@ export class PortfolioUI
         {
             contactBtn.addEventListener('click', () =>
             {
-                this.game.modals?.open('contact')
+                this.game?.modals?.open('contact')
             })
         }
 
-        this.game.modals?.open('project-detail')
+        this.game?.modals?.open('project-detail')
     }
 
     disconnectScrollObserver()
@@ -2253,14 +3124,24 @@ export class PortfolioUI
             this.sectionObserver.disconnect()
             this.sectionObserver = null
         }
+        if(this.tocObserver)
+        {
+            this.tocObserver.disconnect()
+            this.tocObserver = null
+        }
+        if(this.statObserver)
+        {
+            this.statObserver.disconnect()
+            this.statObserver = null
+        }
     }
 
     setupReaderScrollObserver()
     {
-        this.disconnectScrollObserver()
-        if(!this.readerContainer || (!this.isReaderMode && !this.game.isWebGLFallback))
+        if(this.sectionObserver)
+            this.sectionObserver.disconnect()
+        if(!this.readerContainer || (!this.isReaderMode && this.isWebGLAvailable))
             return
-
         if(typeof IntersectionObserver === 'undefined')
             return
 
@@ -2295,10 +3176,45 @@ export class PortfolioUI
         sections.forEach(section => this.sectionObserver.observe(section))
     }
 
+    setupCaseStudyTocObserver()
+    {
+        if(this.tocObserver)
+            this.tocObserver.disconnect()
+        if(!this.readerContainer || typeof IntersectionObserver === 'undefined')
+            return
+
+        const sections = this.readerContainer.querySelectorAll('[data-toc-section]')
+        const links = this.readerContainer.querySelectorAll('.js-toc-link')
+        if(!sections.length || !links.length)
+            return
+
+        this.tocObserver = new IntersectionObserver((entries) =>
+        {
+            let visible = null
+            for(const entry of entries)
+            {
+                if(entry.isIntersecting && (!visible || entry.intersectionRatio > visible.intersectionRatio))
+                    visible = entry
+            }
+            if(visible)
+            {
+                const id = visible.target.id
+                for(const link of links)
+                    link.classList.toggle('is-active', link.getAttribute('href') === `#${id}`)
+            }
+        }, {
+            root: this.readerContainer,
+            threshold: [ 0.2, 0.5 ]
+        })
+
+        sections.forEach(section => this.tocObserver.observe(section))
+    }
+
     renderFooterMarkup()
     {
         const { profile } = this.getState()
         const year = new Date().getFullYear()
+        const hasCreds = this.hasAchievementsOrCertifications()
         return /* html */`
             <footer class="reader-footer">
                 <div class="reader-footer-grid">
@@ -2317,6 +3233,9 @@ export class PortfolioUI
                         <a href="/skills" class="js-footer-route" data-route="/skills">Skills</a>
                         <a href="/experience" class="js-footer-route" data-route="/experience">Experience</a>
                         <a href="/services" class="js-footer-route" data-route="/services">Services</a>
+                        <a href="/resume" class="js-footer-route" data-route="/resume">Resume / CV</a>
+                        ${hasCreds ? `<a href="/achievements" class="js-footer-route" data-route="/achievements">Achievements</a>` : ''}
+                        <a href="/guide" class="js-footer-route" data-route="/guide">Quick Guide</a>
                         <a href="/contact" class="js-footer-route" data-route="/contact">Contact</a>
                         <a href="/admin" class="js-footer-route" data-route="/admin">Admin CMS</a>
                     </div>
@@ -2328,16 +3247,18 @@ export class PortfolioUI
         `
     }
 
-    openLightboxGallery(galleryItems = [], startIndex = 0)
+    openLightboxGallery(galleryItems = [], startIndex = 0, returnFocusEl = null)
     {
         const items = Array.isArray(galleryItems) ? galleryItems.filter(item => item && sanitizeHref(item.url)) : []
         if(!items.length)
             return
 
+        this.lightboxReturnFocus = returnFocusEl || document.activeElement
         const clamped = Math.max(0, Math.min(Number(startIndex) || 0, items.length - 1))
         this.lightboxGallery = items
         this.lightboxIndex = clamped
         this.lightboxImage = items[clamped]
+        this.lightboxZoomed = false
         this.syncLightboxDom()
     }
 
@@ -2346,12 +3267,15 @@ export class PortfolioUI
         this.lightboxGallery = []
         this.lightboxIndex = -1
         this.lightboxImage = null
+        this.lightboxZoomed = false
         if(this.lightboxKeyHandler)
         {
             document.removeEventListener('keydown', this.lightboxKeyHandler)
             this.lightboxKeyHandler = null
         }
         this.syncLightboxDom()
+        this.lightboxReturnFocus?.focus?.()
+        this.lightboxReturnFocus = null
     }
 
     stepLightbox(delta)
@@ -2361,6 +3285,7 @@ export class PortfolioUI
         const len = this.lightboxGallery.length
         this.lightboxIndex = (this.lightboxIndex + delta + len) % len
         this.lightboxImage = this.lightboxGallery[this.lightboxIndex]
+        this.lightboxZoomed = false
         this.syncLightboxDom()
     }
 
@@ -2390,19 +3315,52 @@ export class PortfolioUI
 
         return /* html */`
             <div class="case-study-lightbox js-lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Image preview">
-                <div class="case-study-lightbox-inner">
+                <div class="case-study-lightbox-inner ${this.lightboxZoomed ? 'is-zoomed' : ''}">
                     <div class="lightbox-toolbar">
                         <span class="lightbox-counter">${current} / ${total}</span>
                         <div class="lightbox-controls">
                             ${showNav ? `<button type="button" class="portfolio-chip-btn is-subtle js-lightbox-prev" aria-label="Previous image">&larr; Prev</button>` : ''}
                             ${showNav ? `<button type="button" class="portfolio-chip-btn is-subtle js-lightbox-next" aria-label="Next image">Next &rarr;</button>` : ''}
+                            <button type="button" class="portfolio-chip-btn is-subtle js-lightbox-zoom" aria-pressed="${String(this.lightboxZoomed)}">${this.lightboxZoomed ? '1× Fit' : '2× Zoom'}</button>
                             ${slug ? `<a href="/projects/${escapeHtml(slug)}" class="portfolio-chip-btn is-subtle js-open-case-study" data-slug="${escapeHtml(slug)}">Case Study</a>` : ''}
                             <button type="button" class="portfolio-chip-btn js-close-lightbox">Close &times;</button>
                         </div>
                     </div>
-                    <img src="${escapeHtml(this.lightboxImage.url)}" alt="${escapeHtml(this.lightboxImage.alt)}" />
+                    <div class="lightbox-stage js-lightbox-stage">
+                        <img src="${escapeHtml(this.lightboxImage.url)}" alt="${escapeHtml(this.lightboxImage.alt)}" class="${this.lightboxZoomed ? 'is-zoomed' : ''}" />
+                    </div>
                     ${this.lightboxImage.caption ? `<p class="text text-small lightbox-caption">${escapeHtml(this.lightboxImage.caption)}</p>` : ''}
                 </div>
+            </div>
+        `
+    }
+
+    renderGroupedStackMarkup(project)
+    {
+        const grouped = project.groupedStack && typeof project.groupedStack === 'object' ? project.groupedStack : {}
+        const entries = Object.entries(grouped).filter(([, arr]) => Array.isArray(arr) && arr.length)
+        if(entries.length)
+        {
+            return /* html */`
+                <div class="case-study-stack-groups">
+                    ${entries.map(([groupName, items]) => /* html */`
+                        <div class="case-study-stack-group">
+                            <span class="stack-group-label">${escapeHtml(groupName)}</span>
+                            <div class="portfolio-tech-list" style="margin-bottom: 0;">
+                                ${items.map(t => `<span class="portfolio-tech-item">${escapeHtml(t)}</span>`).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `
+        }
+
+        if(!(project.technologies || []).length)
+            return ''
+
+        return /* html */`
+            <div class="portfolio-tech-list">
+                ${(project.technologies || []).map(t => `<span class="portfolio-tech-item">${escapeHtml(t)}</span>`).join('')}
             </div>
         `
     }
@@ -2413,7 +3371,7 @@ export class PortfolioUI
         if(this.caseStudyLoading && !project)
         {
             return /* html */`
-                <div class="portfolio-reader-inner">
+                <div class="portfolio-reader-inner reader-view-enter">
                     <section class="reader-section">
                         <h1>Loading case study...</h1>
                     </section>
@@ -2424,15 +3382,26 @@ export class PortfolioUI
         if(!project)
             return this.renderNotFoundView()
 
+        const { projects } = this.getState()
+        const publishedPool = projects.filter(p => p.published !== false)
+        const currentPoolIdx = publishedPool.findIndex(p => p.slug === project.slug || p.id === project.id)
+        const prevCaseStudy = currentPoolIdx > 0 ? publishedPool[currentPoolIdx - 1] : null
+        const nextCaseStudy = currentPoolIdx >= 0 && currentPoolIdx < publishedPool.length - 1 ? publishedPool[currentPoolIdx + 1] : null
+
         const gallery = resolveProjectImages(project)
         const heroImg = gallery[0] || null
         const heroUrl = project.coverImageUrl || heroImg?.url || null
         const liveUrl = sanitizeHref(project.liveUrl)
         const repoUrl = sanitizeHref(project.repoUrl)
         const docsUrl = sanitizeHref(project.docsUrl || project.documentationUrl)
+        const pdfUrl = sanitizeHref(project.caseStudyPdfUrl)
+        const videoMedia = resolveVideoEmbed(project.videoUrl)
+
         const objectives = Array.isArray(project.objectives) ? project.objectives : []
         const implemented = Array.isArray(project.implementedFeatures) ? project.implementedFeatures : []
         const planned = Array.isArray(project.plannedFeatures) ? project.plannedFeatures : []
+        const challengePairs = Array.isArray(project.challengePairs) ? project.challengePairs : []
+        const processSteps = Array.isArray(project.processSteps) ? project.processSteps : []
         const futureImprovements = Array.isArray(project.futureImprovements)
             ? project.futureImprovements
             : (project.futureImprovements ? [ project.futureImprovements ] : [])
@@ -2444,8 +3413,23 @@ export class PortfolioUI
         const teamLabel = project.teamType || 'Project Build'
         const statement = project.shortDescription || project.shortSummary || project.overview
 
+        const tocSections = [
+            { id: 'cs-overview', label: 'Overview' },
+            ...(project.problemSolved || project.problem || project.whyCreated ? [{ id: 'cs-problem', label: 'Problem & Why' }] : []),
+            ...(objectives.length ? [{ id: 'cs-objectives', label: 'Objectives' }] : []),
+            { id: 'cs-architecture', label: 'Architecture & Stack' },
+            ...(processSteps.length ? [{ id: 'cs-process', label: 'Development Process' }] : []),
+            ...(challengePairs.length || project.challenges || project.solutions ? [{ id: 'cs-challenges', label: 'Challenges & Solutions' }] : []),
+            { id: 'cs-features', label: 'Features & Build' },
+            ...(project.results || lessonsLearned.length || futureImprovements.length ? [{ id: 'cs-outcomes', label: 'Outcomes & Lessons' }] : []),
+            ...(videoMedia ? [{ id: 'cs-video', label: 'Video Preview' }] : []),
+            ...(gallery.length ? [{ id: 'cs-gallery', label: 'Visual Gallery' }] : []),
+            ...(this.relatedCaseStudies.length ? [{ id: 'cs-related', label: 'Related Projects' }] : [])
+        ]
+
         return /* html */`
-            <div class="portfolio-reader-inner case-study-page">
+            <div class="reader-progress-bar" aria-hidden="true"><div class="reader-progress-fill js-reader-progress-fill"></div></div>
+            <div class="portfolio-reader-inner case-study-page reader-view-enter">
                 ${(this.caseStudyIsPreview || project.published === false) ? `
                     <div class="portfolio-draft-preview-banner" role="status">
                         <div>
@@ -2456,173 +3440,398 @@ export class PortfolioUI
                 ` : ''}
                 <div class="case-study-topbar">
                     <a href="/projects" class="portfolio-chip-btn js-back-projects">&larr; Back to Projects</a>
-                    ${!this.game.isWebGLFallback ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Enter 3D Driving World</button>` : ''}
+                    <div class="case-study-topbar-actions">
+                        <button type="button" class="portfolio-chip-btn is-subtle js-copy-case-link">Copy Link</button>
+                        ${this.isWebGLAvailable ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Enter 3D Driving World</button>` : ''}
+                    </div>
                 </div>
+                <div class="portfolio-copy-status js-copy-link-status" aria-live="polite"></div>
 
-                <article class="reader-section case-study-hero">
-                    <div class="portfolio-card-top">
-                        <div>
-                            <div class="portfolio-card-meta-row" style="margin-bottom: 6px;">
-                                <span class="portfolio-project-number">${escapeHtml(projectNum)}</span>
-                                <span class="portfolio-meta-sep" aria-hidden="true">/</span>
-                                <span class="portfolio-category-label">${escapeHtml(project.category)}</span>
-                                <span class="portfolio-meta-sep" aria-hidden="true">&middot;</span>
-                                <span class="portfolio-category-label">${escapeHtml(yearOrDate)}</span>
-                                <span class="portfolio-meta-sep" aria-hidden="true">&middot;</span>
-                                <span class="portfolio-category-label">${escapeHtml(teamLabel)}</span>
+                <div class="case-study-shell">
+                    <aside class="case-study-toc" aria-label="Case study table of contents">
+                        <div class="toc-title">On this page</div>
+                        <nav class="toc-links">
+                            ${tocSections.map((sec, idx) => `<a href="#${sec.id}" class="toc-link js-toc-link ${idx === 0 ? 'is-active' : ''}">${escapeHtml(sec.label)}</a>`).join('')}
+                        </nav>
+                    </aside>
+
+                    <div class="case-study-main">
+                        <article id="cs-overview" data-toc-section class="reader-section case-study-hero">
+                            <div class="portfolio-card-top">
+                                <div>
+                                    <div class="portfolio-card-meta-row" style="margin-bottom: 6px;">
+                                        <span class="portfolio-project-number">${escapeHtml(projectNum)}</span>
+                                        <span class="portfolio-meta-sep" aria-hidden="true">/</span>
+                                        <span class="portfolio-category-label">${escapeHtml(project.category)}</span>
+                                        <span class="portfolio-meta-sep" aria-hidden="true">&middot;</span>
+                                        <span class="portfolio-category-label">${escapeHtml(yearOrDate)}</span>
+                                        <span class="portfolio-meta-sep" aria-hidden="true">&middot;</span>
+                                        <span class="portfolio-team-badge">${escapeHtml(teamLabel)}</span>
+                                    </div>
+                                    <h1 class="portfolio-displayname case-study-title">${escapeHtml(project.title)}</h1>
+                                    <p class="case-study-statement">${escapeHtml(statement)}</p>
+                                </div>
+                                <span class="portfolio-status-tag ${getStatusClass(project.statusType)}">${escapeHtml(project.status)}</span>
                             </div>
-                            <h1 class="portfolio-displayname case-study-title">${escapeHtml(project.title)}</h1>
-                            <p class="case-study-statement">${escapeHtml(statement)}</p>
-                        </div>
-                        <span class="portfolio-status-tag ${getStatusClass(project.statusType)}">${escapeHtml(project.status)}</span>
-                    </div>
 
-                    <div class="case-study-meta-grid">
-                        <div class="portfolio-fact">
-                            <span class="label">My Role</span>
-                            <span class="value">${escapeHtml(project.role)}</span>
-                        </div>
-                        <div class="portfolio-fact">
-                            <span class="label">Contribution Scope</span>
-                            <span class="value">${escapeHtml(teamLabel)}</span>
-                        </div>
-                        <div class="portfolio-fact">
-                            <span class="label">Timeline / Year</span>
-                            <span class="value">${escapeHtml(yearOrDate)}</span>
-                        </div>
-                        <div class="portfolio-fact">
-                            <span class="label">Status</span>
-                            <span class="value">${escapeHtml(project.status)}</span>
-                        </div>
-                    </div>
-
-                    ${this.getSafeMediaMarkup(heroUrl, heroImg?.alt || project.coverImageAlt || project.title, 'case-study-hero-media', `${project.title} hero visual`)}
-
-                    <div class="portfolio-tech-list">
-                        ${(project.technologies || []).map(t => `<span class="portfolio-tech-item">${escapeHtml(t)}</span>`).join('')}
-                    </div>
-
-                    <div class="portfolio-actions">
-                        ${liveUrl ? `<a class="portfolio-chip-btn is-primary" href="${escapeHtml(liveUrl)}" target="_blank" rel="noreferrer">Live Demo</a>` : ''}
-                        ${repoUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(repoUrl)}" target="_blank" rel="noreferrer">GitHub</a>` : ''}
-                        ${docsUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(docsUrl)}" target="_blank" rel="noreferrer">Documentation</a>` : ''}
-                        <a href="/contact" class="portfolio-chip-btn js-footer-route" data-route="/contact">Discuss Similar Work</a>
-                    </div>
-                </article>
-
-                <section class="reader-section">
-                    <h2>Overview &amp; Problem Context</h2>
-                    <p class="text">${escapeHtml(project.overview)}</p>
-                    ${project.whyCreated ? `
-                        <div class="portfolio-subheading">Why It Was Created</div>
-                        <p class="text">${escapeHtml(project.whyCreated)}</p>
-                    ` : ''}
-                    ${(project.problemSolved || project.problem) ? `
-                        <div class="portfolio-subheading">Problem Solved</div>
-                        <p class="text">${escapeHtml(project.problemSolved || project.problem)}</p>
-                    ` : ''}
-                    ${objectives.length ? `
-                        <div class="portfolio-subheading">Main Objectives</div>
-                        <ul class="case-study-list">${objectives.map(o => `<li>${escapeHtml(o)}</li>`).join('')}</ul>
-                    ` : ''}
-                </section>
-
-                <section class="reader-section">
-                    <h2>Architecture, Features &amp; Contributions</h2>
-                    ${(project.contribution || project.contributions) ? `
-                        <div class="portfolio-subheading" style="margin-top: 0;">My Contribution</div>
-                        <p class="text">${escapeHtml(project.contribution || project.contributions)}</p>
-                    ` : ''}
-                    ${project.architecture ? `
-                        <div class="portfolio-subheading">Architecture &amp; Technical Approach</div>
-                        <p class="text">${escapeHtml(project.architecture)}</p>
-                    ` : ''}
-                    <div class="portfolio-subheading">Implementation Details</div>
-                    <p class="text">${escapeHtml(project.implementationDetails)}</p>
-
-                    <div class="project-detail-columns">
-                        <div>
-                            <div class="portfolio-subheading" style="margin-top: 0;">Implemented Features</div>
-                            <ul class="case-study-list">
-                                ${implemented.map(f => `<li>${escapeHtml(f)}</li>`).join('')}
-                            </ul>
-                        </div>
-                        ${planned.length ? `
-                            <div>
-                                <div class="portfolio-subheading" style="margin-top: 0;">Planned Enhancements</div>
-                                <ul class="case-study-list">
-                                    ${planned.map(f => `<li>${escapeHtml(f)}</li>`).join('')}
-                                </ul>
+                            <div class="case-study-meta-grid">
+                                <div class="portfolio-fact">
+                                    <span class="label">My Role</span>
+                                    <span class="value">${escapeHtml(project.role)}</span>
+                                </div>
+                                <div class="portfolio-fact">
+                                    <span class="label">Contribution</span>
+                                    <span class="value">${escapeHtml(teamLabel)}</span>
+                                </div>
+                                <div class="portfolio-fact">
+                                    <span class="label">Year / Stage</span>
+                                    <span class="value">${escapeHtml(yearOrDate)}</span>
+                                </div>
+                                <div class="portfolio-fact">
+                                    <span class="label">Status</span>
+                                    <span class="value">${escapeHtml(project.status)}</span>
+                                </div>
                             </div>
+
+                            ${this.getSafeMediaMarkup(heroUrl, heroImg?.alt || project.coverImageAlt || project.title, 'case-study-hero-media', `${project.title}`, projectNum)}
+
+                            <div class="case-study-callout">
+                                <span class="callout-label">Executive Overview</span>
+                                <p>${escapeHtml(project.overview)}</p>
+                            </div>
+
+                            <div class="portfolio-actions">
+                                ${liveUrl ? `<a class="portfolio-chip-btn is-primary" href="${escapeHtml(liveUrl)}" target="_blank" rel="noreferrer">Live Demo</a>` : ''}
+                                ${repoUrl
+                                    ? `<a class="portfolio-chip-btn" href="${escapeHtml(repoUrl)}" target="_blank" rel="noreferrer">GitHub Repository</a>`
+                                    : `<span class="portfolio-chip-btn is-disabled-badge" title="Source repository is private or unpublished">Private Repository</span>`
+                                }
+                                ${docsUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(docsUrl)}" target="_blank" rel="noreferrer">Documentation</a>` : ''}
+                                ${pdfUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noreferrer" download>Case Study PDF</a>` : ''}
+                                <a href="/contact" class="portfolio-chip-btn js-footer-route" data-route="/contact">Discuss Similar Work</a>
+                            </div>
+                        </article>
+
+                        ${(project.problemSolved || project.problem || project.whyCreated) ? `
+                            <section id="cs-problem" data-toc-section class="reader-section">
+                                <h2>The Problem &amp; Why It Was Created</h2>
+                                ${(project.problemSolved || project.problem) ? `
+                                    <div class="portfolio-subheading" style="margin-top: 0;">Problem Being Solved</div>
+                                    <p class="text">${escapeHtml(project.problemSolved || project.problem)}</p>
+                                ` : ''}
+                                ${project.whyCreated ? `
+                                    <div class="portfolio-subheading">Why This Project Was Built</div>
+                                    <p class="text" style="margin-bottom: 0;">${escapeHtml(project.whyCreated)}</p>
+                                ` : ''}
+                            </section>
+                        ` : ''}
+
+                        ${objectives.length ? `
+                            <section id="cs-objectives" data-toc-section class="reader-section">
+                                <h2>Main Objectives &amp; Contributions</h2>
+                                <ul class="case-study-list">${objectives.map(o => `<li>${escapeHtml(o)}</li>`).join('')}</ul>
+                                ${(project.contribution || project.contributions) ? `
+                                    <div class="portfolio-subheading">My Contributions</div>
+                                    <p class="text" style="margin-bottom: 0;">${escapeHtml(project.contribution || project.contributions)}</p>
+                                ` : ''}
+                            </section>
+                        ` : ''}
+
+                        <section id="cs-architecture" data-toc-section class="reader-section">
+                            <h2>Architecture &amp; Technical Stack</h2>
+                            ${!objectives.length && (project.contribution || project.contributions) ? `
+                                <div class="portfolio-subheading" style="margin-top: 0;">My Contributions</div>
+                                <p class="text">${escapeHtml(project.contribution || project.contributions)}</p>
+                            ` : ''}
+                            ${project.architecture ? `
+                                <div class="portfolio-subheading" style="margin-top: 0;">System Architecture &amp; Technical Approach</div>
+                                <p class="text">${escapeHtml(project.architecture)}</p>
+                            ` : ''}
+                            <div class="portfolio-subheading">Technology Stack</div>
+                            ${this.renderGroupedStackMarkup(project)}
+                        </section>
+
+                        ${processSteps.length ? `
+                            <section id="cs-process" data-toc-section class="reader-section">
+                                <h2>Development Process</h2>
+                                <ol class="case-study-process-grid">
+                                    ${processSteps.map((step, idx) => /* html */`
+                                        <li class="process-step-card">
+                                            <span class="portfolio-project-number">${String(idx + 1).padStart(2, '0')}</span>
+                                            <p>${escapeHtml(step)}</p>
+                                        </li>
+                                    `).join('')}
+                                </ol>
+                            </section>
+                        ` : ''}
+
+                        ${(challengePairs.length || project.challenges || project.solutions) ? `
+                            <section id="cs-challenges" data-toc-section class="reader-section">
+                                <h2>Engineering Challenges &amp; Solutions</h2>
+                                ${challengePairs.length ? `
+                                    <div class="challenge-pairs-grid">
+                                        ${challengePairs.map((pair, idx) => /* html */`
+                                            <div class="challenge-pair-card">
+                                                <div class="pair-col">
+                                                    <span class="portfolio-category-label">Challenge ${String(idx + 1).padStart(2, '0')}</span>
+                                                    <p>${escapeHtml(pair.challenge)}</p>
+                                                </div>
+                                                <div class="pair-col is-solution">
+                                                    <span class="portfolio-category-label">Engineering Solution</span>
+                                                    <p>${escapeHtml(pair.solution)}</p>
+                                                </div>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                ` : ''}
+                                ${(!challengePairs.length && project.challenges) ? `
+                                    <div class="portfolio-subheading" style="margin-top: 0;">Challenges</div>
+                                    <p class="text">${escapeHtml(project.challenges)}</p>
+                                ` : ''}
+                                ${(!challengePairs.length && project.solutions) ? `
+                                    <div class="portfolio-subheading">Solutions</div>
+                                    <p class="text" style="margin-bottom: 0;">${escapeHtml(project.solutions)}</p>
+                                ` : ''}
+                            </section>
+                        ` : ''}
+
+                        <section id="cs-features" data-toc-section class="reader-section">
+                            <h2>Features &amp; Implementation Details</h2>
+                            <div class="project-detail-columns">
+                                <div>
+                                    <div class="portfolio-subheading" style="margin-top: 0;">Implemented Features</div>
+                                    <ul class="case-study-list">
+                                        ${implemented.map(f => `<li>${escapeHtml(f)}</li>`).join('')}
+                                    </ul>
+                                </div>
+                                ${planned.length ? `
+                                    <div>
+                                        <div class="portfolio-subheading" style="margin-top: 0;">Planned Enhancements</div>
+                                        <ul class="case-study-list">
+                                            ${planned.map(f => `<li>${escapeHtml(f)}</li>`).join('')}
+                                        </ul>
+                                    </div>
+                                ` : ''}
+                            </div>
+                            ${project.implementationDetails ? `
+                                <div class="portfolio-subheading">Implementation Details</div>
+                                <p class="text" style="margin-bottom: 0;">${escapeHtml(project.implementationDetails)}</p>
+                            ` : ''}
+                        </section>
+
+                        ${(project.results || lessonsLearned.length || futureImprovements.length) ? `
+                            <section id="cs-outcomes" data-toc-section class="reader-section">
+                                <h2>Outcomes, Future Work &amp; Lessons Learned</h2>
+                                ${project.results ? `
+                                    <div class="portfolio-subheading" style="margin-top: 0;">Results &amp; Impact</div>
+                                    <p class="text">${escapeHtml(project.results)}</p>
+                                ` : ''}
+                                ${futureImprovements.length ? `
+                                    <div class="portfolio-subheading">Future Improvements</div>
+                                    <ul class="case-study-list">${futureImprovements.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+                                ` : ''}
+                                ${lessonsLearned.length ? `
+                                    <blockquote class="case-study-quote">
+                                        <span class="quote-kicker">Lessons Learned</span>
+                                        ${lessonsLearned.length === 1 && !Array.isArray(project.lessonsLearned)
+                                            ? `<p>${escapeHtml(lessonsLearned[0])}</p>`
+                                            : `<ul class="case-study-list" style="margin-bottom: 0;">${lessonsLearned.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+                                        }
+                                    </blockquote>
+                                ` : ''}
+                            </section>
+                        ` : ''}
+
+                        ${videoMedia ? `
+                            <section id="cs-video" data-toc-section class="reader-section">
+                                <h2>Video Walkthrough</h2>
+                                ${videoMedia.type === 'iframe' ? `
+                                    <div class="case-study-video-wrap">
+                                        <iframe src="${escapeHtml(videoMedia.src)}" title="${escapeHtml(project.title)} video walkthrough" loading="lazy" allowfullscreen></iframe>
+                                    </div>
+                                ` : videoMedia.type === 'video' ? `
+                                    <div class="case-study-video-wrap">
+                                        <video controls preload="metadata" src="${escapeHtml(videoMedia.src)}"></video>
+                                    </div>
+                                ` : `
+                                    <a href="${escapeHtml(videoMedia.href)}" class="portfolio-chip-btn is-primary" target="_blank" rel="noreferrer">Watch Walkthrough Video</a>
+                                `}
+                            </section>
+                        ` : ''}
+
+                        ${gallery.length > 0 ? `
+                            <section id="cs-gallery" data-toc-section class="reader-section">
+                                <h2>Screenshots &amp; Visual Gallery</h2>
+                                <div class="case-study-gallery">
+                                    ${gallery.map((img, idx) => /* html */`
+                                        <button type="button" class="case-study-thumb js-open-lightbox" data-img-index="${idx}" aria-label="Enlarge ${escapeHtml(img.alt)}">
+                                            ${this.getSafeMediaMarkup(img.url, img.alt, 'case-study-thumb-media', img.caption || project.title, projectNum)}
+                                            ${img.caption ? `<span class="case-study-caption">${escapeHtml(img.caption)}</span>` : ''}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </section>
+                        ` : ''}
+
+                        ${this.relatedCaseStudies.length ? `
+                            <section id="cs-related" data-toc-section class="reader-section">
+                                <h2>Related Projects</h2>
+                                <div class="reader-cards-grid">
+                                    ${this.renderProjectCardsMarkup(this.relatedCaseStudies, { isReader: true })}
+                                </div>
+                            </section>
+                        ` : ''}
+
+                        ${(prevCaseStudy || nextCaseStudy) ? `
+                            <nav class="case-study-prev-next" aria-label="Previous and next projects">
+                                ${prevCaseStudy ? `
+                                    <a href="/projects/${escapeHtml(prevCaseStudy.slug || prevCaseStudy.id)}" class="portfolio-card spotlight-card js-spotlight-card js-open-case-study" data-slug="${escapeHtml(prevCaseStudy.slug || prevCaseStudy.id)}">
+                                        <span class="portfolio-category-label">&larr; Previous Project</span>
+                                        <strong class="portfolio-card-title">${escapeHtml(formatProjectNumber(prevCaseStudy))} &middot; ${escapeHtml(prevCaseStudy.title)}</strong>
+                                    </a>
+                                ` : '<div></div>'}
+                                ${nextCaseStudy ? `
+                                    <a href="/projects/${escapeHtml(nextCaseStudy.slug || nextCaseStudy.id)}" class="portfolio-card spotlight-card js-spotlight-card js-open-case-study is-next" data-slug="${escapeHtml(nextCaseStudy.slug || nextCaseStudy.id)}">
+                                        <span class="portfolio-category-label">Next Project &rarr;</span>
+                                        <strong class="portfolio-card-title">${escapeHtml(formatProjectNumber(nextCaseStudy))} &middot; ${escapeHtml(nextCaseStudy.title)}</strong>
+                                    </a>
+                                ` : ''}
+                            </nav>
                         ` : ''}
                     </div>
-                </section>
-
-                <section class="reader-section">
-                    <h2>Engineering Decisions, Outcomes &amp; Reflection</h2>
-                    ${project.challenges ? `
-                        <div class="portfolio-subheading" style="margin-top: 0;">Challenges</div>
-                        <p class="text">${escapeHtml(project.challenges)}</p>
-                    ` : ''}
-                    ${project.solutions ? `
-                        <div class="portfolio-subheading">Engineering Solutions</div>
-                        <p class="text">${escapeHtml(project.solutions)}</p>
-                    ` : ''}
-                    ${project.results ? `
-                        <div class="portfolio-subheading">Outcomes &amp; Results</div>
-                        <p class="text">${escapeHtml(project.results)}</p>
-                    ` : ''}
-                    ${futureImprovements.length ? `
-                        <div class="portfolio-subheading">Future Improvements</div>
-                        <ul class="case-study-list">${futureImprovements.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
-                    ` : ''}
-                    ${lessonsLearned.length ? `
-                        <div class="portfolio-subheading">Lessons Learned</div>
-                        ${lessonsLearned.length === 1 && !Array.isArray(project.lessonsLearned)
-                            ? `<p class="text">${escapeHtml(lessonsLearned[0])}</p>`
-                            : `<ul class="case-study-list">${lessonsLearned.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
-                        }
-                    ` : ''}
-                </section>
-
-                ${gallery.length > 0 ? `
-                    <section class="reader-section">
-                        <h2>Screenshots &amp; Visual Gallery</h2>
-                        <div class="case-study-gallery">
-                            ${gallery.map((img, idx) => /* html */`
-                                <button type="button" class="case-study-thumb js-open-lightbox" data-img-index="${idx}" aria-label="Enlarge ${escapeHtml(img.alt)}">
-                                    ${this.getSafeMediaMarkup(img.url, img.alt, 'case-study-thumb-media', img.caption || project.title)}
-                                    ${img.caption ? `<span class="case-study-caption">${escapeHtml(img.caption)}</span>` : ''}
-                                </button>
-                            `).join('')}
-                        </div>
-                    </section>
-                ` : ''}
-
-                ${this.relatedCaseStudies.length ? `
-                    <section class="reader-section">
-                        <h2>Related Projects</h2>
-                        <div class="reader-cards-grid">
-                            ${this.renderProjectCardsMarkup(this.relatedCaseStudies, { isReader: true })}
-                        </div>
-                    </section>
-                ` : ''}
-
-                <div class="case-study-topbar">
-                    <a href="/projects" class="portfolio-chip-btn is-primary js-back-projects">&larr; Back to All Projects</a>
-                    <a href="/contact" class="portfolio-chip-btn js-footer-route" data-route="/contact">Contact About This Work</a>
                 </div>
 
                 ${this.renderFooterMarkup()}
             </div>
             <div class="js-lightbox-host">${this.renderLightboxMarkup()}</div>
+            <button type="button" class="reader-back-to-top js-back-to-top" aria-label="Back to top">&uarr; Top</button>
+        `
+    }
+
+    renderResumeView()
+    {
+        const { profile, projects, skills, journey } = this.getState()
+        const resumeUrl = sanitizeHref(profile.resumeUrl)
+        const fullCvUrl = sanitizeHref(profile.fullCvUrl)
+        const githubUrl = sanitizeHref(profile.githubUrl)
+        const linkedinUrl = sanitizeHref(profile.linkedinUrl)
+        const featured = projects.filter(p => p.published !== false && p.featured).slice(0, 4)
+
+        return /* html */`
+            <div class="reader-progress-bar" aria-hidden="true"><div class="reader-progress-fill js-reader-progress-fill"></div></div>
+            <div class="portfolio-reader-inner resume-page reader-view-enter">
+                <div class="case-study-topbar">
+                    <a href="/" class="portfolio-chip-btn js-footer-route" data-route="/">&larr; Portfolio Home</a>
+                    <div class="case-study-topbar-actions">
+                        ${resumeUrl ? `<a class="portfolio-chip-btn is-primary" href="${escapeHtml(resumeUrl)}" target="_blank" rel="noreferrer" download>Download Resume PDF</a>` : ''}
+                        ${fullCvUrl ? `<a class="portfolio-chip-btn is-primary" href="${escapeHtml(fullCvUrl)}" target="_blank" rel="noreferrer" download>Download Full CV</a>` : ''}
+                        <button type="button" class="portfolio-chip-btn js-print-resume">Print / Save PDF</button>
+                    </div>
+                </div>
+
+                <section class="reader-section resume-sheet">
+                    <div class="resume-head">
+                        <div>
+                            <div class="portfolio-fullname">${escapeHtml(profile.fullName)}</div>
+                            <h1 class="portfolio-displayname">${escapeHtml(profile.displayName)}</h1>
+                            <div class="portfolio-role">${escapeHtml(profile.title)}</div>
+                        </div>
+                        <div class="resume-contact-col">
+                            <div>${escapeHtml(profile.location)}</div>
+                            <div><a href="mailto:${escapeHtml(profile.email)}">${escapeHtml(profile.email)}</a></div>
+                            ${profile.phone ? `<div>${escapeHtml(profile.phone)}</div>` : ''}
+                            <div class="resume-links-inline">
+                                ${githubUrl ? `<a href="${escapeHtml(githubUrl)}" target="_blank" rel="noreferrer">GitHub</a>` : ''}
+                                ${linkedinUrl ? `<a href="${escapeHtml(linkedinUrl)}" target="_blank" rel="noreferrer">LinkedIn</a>` : ''}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="portfolio-subheading">Summary</div>
+                    ${(profile.introduction || []).map(p => `<p class="text">${escapeHtml(p)}</p>`).join('')}
+
+                    <div class="portfolio-subheading">Experience &amp; Practice</div>
+                    ${(profile.experienceEntries || []).map(entry => /* html */`
+                        <div class="resume-block">
+                            <div class="resume-block-head">
+                                <strong>${escapeHtml(entry.role)} — ${escapeHtml(entry.organization)}</strong>
+                                <span>${escapeHtml(entry.period)}</span>
+                            </div>
+                            <p class="text text-small">${escapeHtml(entry.description)}</p>
+                            ${Array.isArray(entry.deliverables) && entry.deliverables.length ? `
+                                <ul class="case-study-list">
+                                    ${entry.deliverables.map(d => `<li>${escapeHtml(d)}</li>`).join('')}
+                                </ul>
+                            ` : ''}
+                        </div>
+                    `).join('')}
+
+                    <div class="portfolio-subheading">Education &amp; Milestones</div>
+                    <div class="portfolio-timeline">${this.getTimelineMarkup()}</div>
+
+                    <div class="portfolio-subheading">Technical Skills</div>
+                    <div class="resume-skills-grid">
+                        ${skills.map(g => /* html */`
+                            <div class="resume-skill-row">
+                                <strong>${escapeHtml(g.category)}:</strong>
+                                <span>${escapeHtml((g.skills || []).join(', '))}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+
+                    <div class="portfolio-subheading">Selected Projects</div>
+                    <ul class="case-study-list">
+                        ${featured.map(p => /* html */`
+                            <li>
+                                <strong>${escapeHtml(p.title)}</strong> (${escapeHtml(p.category)} · ${(p.technologies || []).slice(0, 4).join(', ')}) — ${escapeHtml(p.shortDescription || p.overview)}
+                                <a href="/projects/${escapeHtml(p.slug || p.id)}" class="js-open-case-study" data-slug="${escapeHtml(p.slug || p.id)}">Case Study</a>
+                            </li>
+                        `).join('')}
+                    </ul>
+
+                    <div class="portfolio-subheading">Languages</div>
+                    <p class="text" style="margin-bottom: 0;">${escapeHtml((profile.languages || []).join(' · '))}</p>
+                </section>
+
+                ${this.renderFooterMarkup()}
+            </div>
+        `
+    }
+
+    renderAchievementsPageView()
+    {
+        const { profile } = this.getState()
+        const certs = Array.isArray(profile.certifications) ? profile.certifications : []
+        const achs = Array.isArray(profile.achievements) ? profile.achievements : []
+
+        return /* html */`
+            <div class="reader-progress-bar" aria-hidden="true"><div class="reader-progress-fill js-reader-progress-fill"></div></div>
+            <div class="portfolio-reader-inner reader-view-enter">
+                <div class="case-study-topbar">
+                    <a href="/" class="portfolio-chip-btn js-footer-route" data-route="/">&larr; Portfolio Home</a>
+                    <a href="/projects" class="portfolio-chip-btn js-footer-route" data-route="/projects">Browse Projects</a>
+                </div>
+
+                <section class="reader-section">
+                    <h1>Achievements &amp; Certifications</h1>
+                    <p class="portfolio-section-note">Verified certificates, academic honors, and earned recognitions managed directly through the portfolio repository and CMS.</p>
+
+                    <div class="portfolio-subheading">Achievements</div>
+                    ${achs.length ? this.renderCredentialCards(achs, 'Verified Achievements') : '<p class="portfolio-section-note">No external achievements have been published yet.</p>'}
+
+                    <div class="portfolio-subheading">Certifications &amp; Credentials</div>
+                    ${this.renderCredentialCards(certs, 'Academic & Credential Record')}
+                </section>
+
+                ${this.renderFooterMarkup()}
+            </div>
         `
     }
 
     renderNotFoundView()
     {
         return /* html */`
-            <div class="portfolio-reader-inner">
+            <div class="portfolio-reader-inner reader-view-enter">
                 <section class="reader-section not-found-section">
                     <div class="portfolio-fullname">HTTP 404</div>
                     <h1>Page Not Found</h1>
@@ -2630,7 +3839,7 @@ export class PortfolioUI
                     <div class="portfolio-actions">
                         <a href="/" class="portfolio-chip-btn is-primary js-footer-route" data-route="/">Portfolio Home</a>
                         <a href="/projects" class="portfolio-chip-btn js-footer-route" data-route="/projects">Browse Projects</a>
-                        ${!this.game.isWebGLFallback ? `<button type="button" class="portfolio-chip-btn js-exit-reader">Enter 3D Driving World</button>` : ''}
+                        ${this.isWebGLAvailable ? `<button type="button" class="portfolio-chip-btn js-exit-reader">Enter 3D Driving World</button>` : ''}
                     </div>
                 </section>
                 ${this.renderFooterMarkup()}
@@ -2641,10 +3850,10 @@ export class PortfolioUI
     renderAdminView()
     {
         return /* html */`
-            <div class="portfolio-reader-inner admin-shell-inner">
+            <div class="portfolio-reader-inner admin-shell-inner reader-view-enter">
                 <div class="case-study-topbar">
                     <a href="/" class="portfolio-chip-btn js-footer-route" data-route="/">&larr; Back to Portfolio</a>
-                    ${!this.game.isWebGLFallback ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Return to 3D World</button>` : ''}
+                    ${this.isWebGLAvailable ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Return to 3D World</button>` : ''}
                 </div>
                 <div id="admin-cms-root" class="admin-cms-root"></div>
             </div>
@@ -2685,6 +3894,27 @@ export class PortfolioUI
             this.bindCaseStudyGalleryButtons()
             this.bindLightboxHandlers()
             this.bindReaderUtilityHandlers()
+            this.setupCaseStudyTocObserver()
+            return
+        }
+
+        if(this.currentRoute.type === 'resume')
+        {
+            this.disconnectScrollObserver()
+            this.readerContainer.innerHTML = this.renderResumeView()
+            this.bindProjectDetailButtons(this.readerContainer)
+            this.bindImageFallbacks(this.readerContainer)
+            this.bindReaderUtilityHandlers()
+            return
+        }
+
+        if(this.currentRoute.type === 'achievements')
+        {
+            this.disconnectScrollObserver()
+            this.readerContainer.innerHTML = this.renderAchievementsPageView()
+            this.bindImageFallbacks(this.readerContainer)
+            this.bindSpotlightCards(this.readerContainer)
+            this.bindReaderUtilityHandlers()
             return
         }
 
@@ -2705,6 +3935,7 @@ export class PortfolioUI
             experience: true,
             highlights: true,
             certifications: true,
+            achievements: true,
             services: true,
             contact: true,
             world3d: true,
@@ -2716,8 +3947,9 @@ export class PortfolioUI
         const linkedinUrl = sanitizeHref(profile.linkedinUrl)
         const publishedProjects = projects.filter(p => p.published !== false)
         const featuredProjects = publishedProjects.filter(p => p.featured).slice(0, 4)
+        const hasCreds = this.hasAchievementsOrCertifications()
 
-        const bannerNote = this.game.isWebGLFallback
+        const bannerNote = !this.isWebGLAvailable
             ? '3D hardware acceleration is unavailable in this environment — viewing full classic portfolio website.'
             : 'Classic Portfolio Website — synced live with the interactive 3D driving world.'
 
@@ -2725,15 +3957,17 @@ export class PortfolioUI
         const exploratory = services.filter(service => service.tier === 'exploratory')
 
         this.readerContainer.innerHTML = /* html */`
-            <div class="portfolio-reader-inner">
+            <div class="reader-progress-bar" aria-hidden="true"><div class="reader-progress-fill js-reader-progress-fill"></div></div>
+            <div class="portfolio-reader-inner reader-view-enter">
                 <div class="reader-banner">
                     <div>
                         <strong>${escapeHtml(profile.displayName)}</strong> &middot; ${escapeHtml(profile.title)}
                         <div class="portfolio-section-note" style="margin-bottom: 0; margin-top: 2px;">${escapeHtml(bannerNote)}</div>
                     </div>
-                    ${!this.game.isWebGLFallback && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-primary js-exit-reader">Enter 3D Driving World</button>` : ''}
+                    ${this.isWebGLAvailable && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-primary js-exit-reader">Enter 3D Driving World</button>` : ''}
                 </div>
 
+                <!-- 1. Hero -->
                 <section id="reader-home" class="reader-section reader-hero" aria-labelledby="reader-hero-heading">
                     <div class="portfolio-profile-header">
                         ${this.getAvatarMarkup()}
@@ -2750,14 +3984,18 @@ export class PortfolioUI
                     <div class="portfolio-actions" style="margin-bottom: 8px;">
                         <button type="button" class="portfolio-chip-btn is-primary js-scroll-section" data-tab="projects">View Projects</button>
                         <button type="button" class="portfolio-chip-btn js-scroll-section" data-tab="contact">Contact Me</button>
-                        ${resumeUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(resumeUrl)}" target="_blank" rel="noreferrer" download>Download Resume</a>` : ''}
-                        ${fullCvUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(fullCvUrl)}" target="_blank" rel="noreferrer" download>Download Full CV</a>` : ''}
+                        ${resumeUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(resumeUrl)}" target="_blank" rel="noreferrer" download>Download CV / Resume</a>` : `<a class="portfolio-chip-btn js-footer-route" href="/resume" data-route="/resume">View Resume / CV</a>`}
+                        ${fullCvUrl ? `<a class="portfolio-chip-btn" href="${escapeHtml(fullCvUrl)}" target="_blank" rel="noreferrer" download>Full CV PDF</a>` : ''}
                         ${githubUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(githubUrl)}" target="_blank" rel="noreferrer">GitHub</a>` : ''}
                         ${linkedinUrl ? `<a class="portfolio-chip-btn is-subtle" href="${escapeHtml(linkedinUrl)}" target="_blank" rel="noreferrer">LinkedIn</a>` : ''}
-                        ${!this.game.isWebGLFallback && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Enter 3D Driving Experience</button>` : ''}
+                        ${this.isWebGLAvailable && visibility.world3d ? `<button type="button" class="portfolio-chip-btn is-subtle js-exit-reader">Enter 3D Driving Experience</button>` : ''}
                     </div>
                 </section>
 
+                <!-- 2. Infinite Marquee Ticker -->
+                ${this.getMarqueeMarkup()}
+
+                <!-- About Section -->
                 ${visibility.about !== false ? `
                     <section id="reader-about" class="reader-section" aria-labelledby="reader-about-heading">
                         <h2 id="reader-about-heading">About Sanjaya</h2>
@@ -2768,18 +4006,30 @@ export class PortfolioUI
                     </section>
                 ` : ''}
 
+                <!-- 3. Numbered Horizontal Scroll-Snap Featured Projects Carousel -->
                 ${featuredProjects.length && visibility.projects !== false ? `
                     <section id="reader-featured" class="reader-section" aria-labelledby="reader-featured-heading">
-                        <h2 id="reader-featured-heading">Featured Products (${featuredProjects.length})</h2>
-                        <p class="portfolio-section-note">Highlighted client builds, full-stack academic platforms, and hardware experiments — open any project for its complete architectural case study.</p>
-                        <div class="reader-cards-grid">${this.renderProjectCardsMarkup(featuredProjects, { isReader: true })}</div>
+                        ${this.renderFeaturedCarouselMarkup(featuredProjects)}
                     </section>
                 ` : ''}
 
-                ${visibility.projects !== false ? `<section id="reader-projects" class="reader-section js-reader-projects-mount" aria-labelledby="reader-projects-heading"></section>` : ''}
+                <!-- 4. Highlights & Verified Live Counts -->
+                ${visibility.highlights !== false ? `
+                    <section id="reader-highlights" class="reader-section" aria-labelledby="reader-highlights-heading">
+                        <h2 id="reader-highlights-heading">Highlights &amp; Portfolio Snapshot</h2>
+                        <p class="portfolio-section-note">Verified scope across real shipped projects, skill domains, academic milestones, and freelance deliverables.</p>
+                        ${this.getVerifiedStatsMarkup()}
+                        ${this.getHighlightsMarkup()}
+                    </section>
+                ` : ''}
 
+                <!-- 5. Grouped Skills Explorer -->
                 ${visibility.skills !== false ? `<section id="reader-skills" class="reader-section js-reader-skills-mount" aria-labelledby="reader-skills-heading"></section>` : ''}
 
+                <!-- Complete Project Catalogue & Image Gallery -->
+                ${visibility.projects !== false ? `<section id="reader-projects" class="reader-section js-reader-projects-mount" aria-labelledby="reader-projects-heading"></section>` : ''}
+
+                <!-- 6. Experience & Journey Timeline -->
                 ${visibility.journey !== false ? `
                     <section id="reader-journey" class="reader-section" aria-labelledby="reader-journey-heading">
                         <h2 id="reader-journey-heading">Journey Timeline</h2>
@@ -2791,27 +4041,21 @@ export class PortfolioUI
                 ${visibility.experience !== false ? `
                     <section id="reader-experience" class="reader-section" aria-labelledby="reader-experience-heading">
                         <h2 id="reader-experience-heading">Experience &amp; Engineering Practice</h2>
-                        <p class="portfolio-section-note">Independent freelance delivery and academic system engineering at NIBM — verified roles and real project deliverables without fabricated job dates.</p>
+                        <p class="portfolio-section-note">Independent freelance delivery and academic system engineering at NIBM — verified roles and deliverables without fabricated dates.</p>
                         ${this.getExperienceMarkup()}
                     </section>
                 ` : ''}
 
-                ${visibility.highlights !== false ? `
-                    <section id="reader-highlights" class="reader-section" aria-labelledby="reader-highlights-heading">
-                        <h2 id="reader-highlights-heading">Highlights</h2>
-                        <p class="portfolio-section-note">Factual delivery milestones spanning client deployments, academic engineering systems, and cross-domain builds.</p>
-                        ${this.getHighlightsMarkup()}
-                    </section>
-                ` : ''}
-
-                ${visibility.certifications !== false ? `
+                <!-- Conditional Achievements & Certifications (only visible when records exist) -->
+                ${(visibility.certifications !== false && hasCreds) ? `
                     <section id="reader-certifications" class="reader-section" aria-labelledby="reader-certifications-heading">
                         <h2 id="reader-certifications-heading">Achievements &amp; Certifications</h2>
-                        <p class="portfolio-section-note">Structured credential record designed for verified certificates, issuing bodies, and credential IDs — listing only earned records.</p>
-                        ${this.getCertificationsMarkup()}
+                        <p class="portfolio-section-note">Earned credentials and recognitions published through the portfolio CMS.</p>
+                        ${this.renderCredentialCards([ ...(profile.achievements || []), ...(profile.certifications || []) ])}
                     </section>
                 ` : ''}
 
+                <!-- 7. Services -->
                 ${visibility.services !== false ? `
                     <section id="reader-services" class="reader-section" aria-labelledby="reader-services-heading">
                         <h2 id="reader-services-heading">Services (${services.length})</h2>
@@ -2822,6 +4066,7 @@ export class PortfolioUI
                     </section>
                 ` : ''}
 
+                <!-- 8. Contact, Quick Guide & Footer -->
                 <section id="reader-guide" class="reader-section js-reader-guide-mount" aria-labelledby="reader-guide-heading"></section>
 
                 ${visibility.contact !== false ? `
@@ -2846,6 +4091,8 @@ export class PortfolioUI
         this.renderSkillsInto(skillsMount, { isReader: true })
         this.renderQuickGuideInto(guideMount, { isReader: true })
 
+        this.bindFeaturedCarousel(this.readerContainer)
+        this.bindStatCounters(this.readerContainer)
         this.bindProjectDetailButtons(this.readerContainer)
         this.bindExperienceHandlers(this.readerContainer)
         this.bindImageFallbacks(this.readerContainer)
@@ -2871,7 +4118,7 @@ export class PortfolioUI
             btn.addEventListener('click', () =>
             {
                 const idx = Number(btn.dataset.imgIndex || 0)
-                this.openLightboxGallery(items, idx)
+                this.openLightboxGallery(items, idx, btn)
             })
         }
     }
@@ -2894,14 +4141,42 @@ export class PortfolioUI
         const closeBtn = host.querySelector('.js-close-lightbox')
         const prevBtn = host.querySelector('.js-lightbox-prev')
         const nextBtn = host.querySelector('.js-lightbox-next')
+        const zoomBtn = host.querySelector('.js-lightbox-zoom')
+        const stage = host.querySelector('.js-lightbox-stage')
         const backdrop = host.querySelector('.js-lightbox-backdrop')
 
         if(closeBtn)
+        {
             closeBtn.addEventListener('click', () => this.closeLightbox())
+            closeBtn.focus()
+        }
         if(prevBtn)
             prevBtn.addEventListener('click', () => this.stepLightbox(-1))
         if(nextBtn)
             nextBtn.addEventListener('click', () => this.stepLightbox(1))
+        if(zoomBtn)
+        {
+            zoomBtn.addEventListener('click', () =>
+            {
+                this.lightboxZoomed = !this.lightboxZoomed
+                this.syncLightboxDom()
+            })
+        }
+        if(stage)
+        {
+            let touchStartX = 0
+            stage.addEventListener('touchstart', (event) =>
+            {
+                touchStartX = event.changedTouches?.[0]?.clientX || 0
+            }, { passive: true })
+            stage.addEventListener('touchend', (event) =>
+            {
+                const endX = event.changedTouches?.[0]?.clientX || 0
+                const delta = endX - touchStartX
+                if(Math.abs(delta) > 48)
+                    this.stepLightbox(delta < 0 ? 1 : -1)
+            }, { passive: true })
+        }
         if(backdrop)
         {
             backdrop.addEventListener('click', (event) =>
@@ -2931,6 +4206,12 @@ export class PortfolioUI
             {
                 event.stopPropagation()
                 this.stepLightbox(1)
+            }
+            else if(event.key.toLowerCase() === 'z')
+            {
+                event.stopPropagation()
+                this.lightboxZoomed = !this.lightboxZoomed
+                this.syncLightboxDom()
             }
         }
         document.addEventListener('keydown', this.lightboxKeyHandler)
@@ -2976,19 +4257,64 @@ export class PortfolioUI
             })
         }
 
+        const printBtn = this.readerContainer.querySelector('.js-print-resume')
+        if(printBtn)
+        {
+            printBtn.addEventListener('click', () =>
+            {
+                if(typeof window.print === 'function')
+                    window.print()
+            })
+        }
+
+        const copyCaseBtn = this.readerContainer.querySelector('.js-copy-case-link')
+        const copyCaseStatus = this.readerContainer.querySelector('.js-copy-link-status')
+        if(copyCaseBtn)
+        {
+            copyCaseBtn.addEventListener('click', async () =>
+            {
+                const url = window.location.href
+                let copied = false
+                if(navigator.clipboard?.writeText)
+                {
+                    try
+                    {
+                        await navigator.clipboard.writeText(url)
+                        copied = true
+                    }
+                    catch
+                    {
+                        copied = false
+                    }
+                }
+                if(copyCaseStatus)
+                    copyCaseStatus.textContent = copied ? `Case study link copied: ${url}` : `Share URL: ${url}`
+            })
+        }
+
+        const progressFill = this.readerContainer.querySelector('.js-reader-progress-fill')
         const topBtn = this.readerContainer.querySelector('.js-back-to-top')
+        const updateScrollIndicators = () =>
+        {
+            if(topBtn)
+                topBtn.classList.toggle('is-visible', this.readerContainer.scrollTop > 380)
+            if(progressFill)
+            {
+                const max = Math.max(1, this.readerContainer.scrollHeight - this.readerContainer.clientHeight)
+                const pct = Math.min(100, Math.max(0, (this.readerContainer.scrollTop / max) * 100))
+                progressFill.style.width = `${pct.toFixed(1)}%`
+            }
+        }
+        this.readerContainer.addEventListener('scroll', updateScrollIndicators, { passive: true })
+        updateScrollIndicators()
+
         if(topBtn)
         {
-            const onScroll = () =>
-            {
-                topBtn.classList.toggle('is-visible', this.readerContainer.scrollTop > 380)
-            }
-            this.readerContainer.addEventListener('scroll', onScroll, { passive: true })
             topBtn.addEventListener('click', () =>
             {
                 this.readerContainer.scrollTo({
                     top: 0,
-                    behavior: this.game.quality?.reducedMotion ? 'auto' : 'smooth'
+                    behavior: this.isReducedMotion ? 'auto' : 'smooth'
                 })
             })
         }
@@ -3023,10 +4349,10 @@ export class PortfolioUI
                 {
                     if(this.isReaderMode)
                         this.toggleReaderMode(false)
-                    this.game.menu?.close()
-                    this.game.player?.respawn(respawnName, () =>
+                    this.game?.menu?.close()
+                    this.game?.player?.respawn(respawnName, () =>
                     {
-                        if(this.game.view)
+                        if(this.game?.view)
                             this.game.view.focusPoint.isTracking = true
                     })
                 }

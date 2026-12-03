@@ -68,14 +68,16 @@ export class Inputs
         {
             this.updateMode(Inputs.MODE_MOUSEKEYBOARD)
             this.start(`Keyboard.${key}`)
-            this.start(`Keyboard.${code}`)
+            if(code && code !== key)
+                this.start(`Keyboard.${code}`)
         })
 
         this.keyboard.events.on('up', (key, code) =>
         {
             this.updateMode(Inputs.MODE_MOUSEKEYBOARD)
             this.end(`Keyboard.${key}`)
-            this.end(`Keyboard.${code}`)
+            if(code && code !== key)
+                this.end(`Keyboard.${code}`)
         })
     }
 
@@ -323,6 +325,30 @@ export class Inputs
         document.documentElement.classList.add(`is-mode-${modeClasses[this.mode]}`)
 
         this.events.trigger('modeChange', [this.mode])
+    }
+
+    releaseAll()
+    {
+        this.keyboard?.releaseAll?.()
+        this.actions.forEach((action) =>
+        {
+            if(action.active)
+            {
+                action.active = false
+                action.value = 0
+                action.activeKeys.clear()
+                this.events.trigger(action.name, [ action ])
+            }
+        })
+    }
+
+    destroy()
+    {
+        this.releaseAll()
+        this.keyboard?.destroy?.()
+        this.pointer?.destroy?.()
+        this.wheel?.destroy?.()
+        this.filters.clear()
     }
 
     update()

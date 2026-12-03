@@ -5,5 +5,6 @@ dist
 .VSCodeCounter
 .env*
 .autosave
-.wav
+.contact-retry-queue.json
+*.wav
 !static/sounds/music/*.wav

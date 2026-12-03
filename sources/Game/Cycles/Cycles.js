@@ -147,8 +147,12 @@ export class Cycles
         this.progressDelta = this.newAbsoluteProgress - this.absoluteProgress // Delta
         this.absoluteProgress = this.newAbsoluteProgress
 
-        // New progress
+        // New progress & effective progress (including HUD/gameplay overrides)
         const newProgress = this.absoluteProgress % 1
+        let effectiveProgress = newProgress
+
+        if(this.override.strength > 0 && this.override.progress !== null)
+            effectiveProgress = lerp(effectiveProgress, this.override.progress, this.override.strength)
 
         // Test punctual events
         this.punctualEvents.forEach((punctualEvent) =>
@@ -168,7 +172,7 @@ export class Cycles
         // Test interval events
         this.intervalEvents.forEach((intervalEvent) =>
         {
-            const inInterval = newProgress > intervalEvent.startProgress && newProgress < intervalEvent.endProgress
+            const inInterval = effectiveProgress > intervalEvent.startProgress && effectiveProgress < intervalEvent.endProgress
 
             if(inInterval && !intervalEvent.inInterval)
             {
@@ -195,11 +199,7 @@ export class Cycles
         })
 
         // Progress
-        this.progress = newProgress % 1
-
-        // Progress override
-        if(this.override.strength > 0 && this.override.progress !== null)
-            this.progress = lerp(this.progress, this.override.progress, this.override.strength)
+        this.progress = effectiveProgress % 1
 
         // Properties
         for(const keyframe of this.keyframesList)

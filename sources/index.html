@@ -79,14 +79,23 @@
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="projects">Projects</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="skills">Skills</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="journey">Journey</button>
-                <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="experience">Experience</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="services">Services</button>
                 <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="contact">Contact</button>
-                <button type="button" class="classic-nav-link js-classic-nav-btn" data-tab="guide">Quick Guide</button>
+                <a href="/resume" class="classic-nav-link js-classic-route-btn js-classic-resume-nav" data-route="/resume" data-tab="resume">Resume</a>
+                <a href="/achievements" class="classic-nav-link js-classic-route-btn js-classic-achievements-nav" data-route="/achievements" data-tab="achievements" hidden>Achievements</a>
             </nav>
             <div class="classic-nav-utils">
-                <a href="/admin" class="classic-admin-link js-classic-admin-btn" title="Admin CMS">Admin</a>
-                <button type="button" class="classic-mobile-nav-btn js-classic-mobile-toggle" aria-expanded="false" aria-label="Toggle navigation sections">Sections</button>
+                <button type="button" class="classic-util-btn js-cmd-palette-btn" aria-label="Open command search (Ctrl+K)" title="Search portfolio (Ctrl+K / Cmd+K)">
+                    <span aria-hidden="true">&#8981;</span>
+                    <span class="util-label">Search</span>
+                    <kbd class="util-kbd" aria-hidden="true">Ctrl+K</kbd>
+                </button>
+                <button type="button" class="classic-util-btn js-theme-toggle-btn" aria-pressed="false" aria-label="Toggle daylight / dark reader theme" title="Toggle Daylight / Dark Reader Theme">
+                    <span class="js-theme-toggle-icon" aria-hidden="true">&#9788;</span>
+                    <span class="util-label js-theme-toggle-label">Daylight</span>
+                </button>
+                <a href="/admin" class="classic-admin-link js-classic-admin-btn" hidden title="Admin CMS">Admin</a>
+                <button type="button" class="classic-mobile-nav-btn js-classic-mobile-toggle" aria-expanded="false" aria-label="Toggle navigation menu">Menu</button>
                 <button type="button" class="classic-mode-btn js-reader-toggle" aria-pressed="false" title="Switch between 3D World and Classic Website view">Classic Site</button>
             </div>
         </header>
@@ -108,6 +117,111 @@
             <span class="camera-mobile-icon" aria-hidden="true">CAM</span>
             <span class="js-camera-mobile-label camera-mobile-label">CHASE</span>
         </button>
+
+        <!-- Interactive 3D HUD (Badges, Day/Night, Speedometer, Nitro, Drift, Overlays, F3 Telemetry) -->
+        <div class="js-game-hud game-hud">
+            <div class="game-hud-top">
+                <div class="hud-badge-chip" title="Collect all 12 floating Tech Badges around the world">
+                    <span class="hud-badge-dot" aria-hidden="true"></span>
+                    <span>Badges: <strong class="js-hud-badges-count">0 / 12</strong></span>
+                </div>
+                <button type="button" class="hud-pill-btn js-hud-daynight-btn" aria-pressed="false" title="Toggle Day / Night environment">
+                    <span aria-hidden="true">&#9788;</span>
+                    <span class="js-hud-daynight-label">Day</span>
+                </button>
+                <button type="button" class="hud-pill-btn js-hud-help-btn" aria-expanded="false" title="Controls Help (Press H)">
+                    <span>Controls</span>
+                    <kbd class="hud-kbd">H</kbd>
+                </button>
+                <button type="button" class="hud-pill-btn js-hud-pause-btn" aria-expanded="false" title="Pause Menu (Press Esc)">
+                    <span>Pause</span>
+                    <kbd class="hud-kbd">Esc</kbd>
+                </button>
+            </div>
+
+            <div class="hud-unstuck-banner js-hud-unstuck" role="status">
+                <span>Vehicle stuck or flipped?</span>
+                <button type="button" class="hud-unstuck-btn js-hud-unstuck-btn">Recover [R]</button>
+            </div>
+
+            <div class="hud-drift-pill js-hud-drift" aria-live="polite">
+                <span class="hud-drift-combo js-hud-drift-combo">DRIFT x1</span>
+                <strong class="hud-drift-score js-hud-drift-score">+0</strong>
+                <span class="hud-drift-angle js-hud-drift-angle">0 deg</span>
+            </div>
+
+            <div class="hud-drive-cluster">
+                <div class="hud-speed-box">
+                    <strong class="hud-speed-value js-hud-speed">0</strong>
+                    <span class="hud-speed-unit">km/h</span>
+                </div>
+                <div class="hud-nitro-box">
+                    <div class="hud-nitro-head">
+                        <span>Nitro</span>
+                        <span class="js-hud-nitro-val">100%</span>
+                    </div>
+                    <div class="hud-nitro-track">
+                        <div class="hud-nitro-fill js-hud-nitro-fill"></div>
+                    </div>
+                </div>
+                <div class="hud-best-drift" title="Personal best drift score">
+                    Best Drift: <strong class="js-hud-best-drift">0</strong>
+                </div>
+            </div>
+
+            <div class="hud-telemetry js-hud-telemetry" aria-hidden="true">
+                <div class="hud-telemetry-title">Vehicle Telemetry [F3]</div>
+                <div class="hud-telemetry-body js-hud-telemetry-body"></div>
+            </div>
+
+            <div class="hud-orientation-toast js-hud-orientation-toast" role="status">
+                <span>Tip: Landscape orientation gives wider steering &amp; view.</span>
+                <button type="button" class="hud-pill-btn js-hud-orientation-dismiss">Got it</button>
+            </div>
+
+            <!-- Controls Help Overlay (H) -->
+            <div class="hud-overlay-backdrop js-hud-help" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Driving Controls Help">
+                <div class="hud-overlay-card">
+                    <div class="hud-overlay-head">
+                        <h2>Driving &amp; World Controls</h2>
+                        <button type="button" class="hud-pill-btn js-hud-help-close">Close [H / Esc]</button>
+                    </div>
+                    <div class="hud-help-grid">
+                        <div class="hud-help-row"><span>Drive &amp; Steer</span><kbd>WASD / Arrows</kbd></div>
+                        <div class="hud-help-row"><span>Handbrake Drift</span><kbd>Space</kbd></div>
+                        <div class="hud-help-row"><span>Boost / Nitro</span><kbd>Shift</kbd></div>
+                        <div class="hud-help-row"><span>Brake / Reverse</span><kbd>B / Ctrl / S</kbd></div>
+                        <div class="hud-help-row"><span>Jump / Hydraulics</span><kbd>J</kbd></div>
+                        <div class="hud-help-row"><span>Switch Camera</span><kbd>C / Gamepad R3</kbd></div>
+                        <div class="hud-help-row"><span>Look Behind</span><kbd>Hold Q</kbd></div>
+                        <div class="hud-help-row"><span>Honk Horn</span><kbd>G</kbd></div>
+                        <div class="hud-help-row"><span>Recover Vehicle</span><kbd>R</kbd></div>
+                        <div class="hud-help-row"><span>World Map &amp; Jump</span><kbd>M</kbd></div>
+                        <div class="hud-help-row"><span>Interact with Zone</span><kbd>Enter</kbd></div>
+                        <div class="hud-help-row"><span>Telemetry / Pause</span><kbd>F3 / Esc</kbd></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pause Overlay (Esc) -->
+            <div class="hud-overlay-backdrop js-hud-pause" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Game Pause Menu">
+                <div class="hud-overlay-card is-pause">
+                    <div class="hud-overlay-head">
+                        <h2>Paused</h2>
+                        <button type="button" class="hud-pill-btn" data-pause-action="resume">Resume [Esc]</button>
+                    </div>
+                    <div class="hud-pause-actions">
+                        <button type="button" class="hud-pause-btn is-primary" data-pause-action="resume"><span>Resume Driving</span><span>Esc</span></button>
+                        <button type="button" class="hud-pause-btn" data-pause-action="respawn"><span>Recover Vehicle (Respawn)</span><span>R</span></button>
+                        <button type="button" class="hud-pause-btn" data-pause-action="daynight"><span class="js-hud-pause-daynight-label">Switch to Night Mode</span><span>&#9788;</span></button>
+                        <button type="button" class="hud-pause-btn" data-pause-action="controls"><span>Controls Reference</span><span>H</span></button>
+                        <button type="button" class="hud-pause-btn" data-pause-action="audio"><span class="js-hud-pause-audio-label">Toggle Audio</span><span>L</span></button>
+                        <button type="button" class="hud-pause-btn" data-pause-action="menu"><span>Open Portfolio Menu Drawer</span><span>&#8594;</span></button>
+                        <button type="button" class="hud-pause-btn" data-pause-action="classic"><span>Switch to Classic Website</span><span>&#8599;</span></button>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- Touch buttons -->
         <div class="js-touch-buttons touch-buttons">
@@ -578,8 +692,20 @@
                                                             <td>Switch camera (Chase / 1st Person)</td>
                                                         </tr>
                                                         <tr>
-                                                            <td><span class="key">H</span></td>
+                                                            <td><span class="key">Q</span></td>
+                                                            <td>Hold to look behind vehicle</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td><span class="key">G</span></td>
                                                             <td>Honk</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td><span class="key">H</span></td>
+                                                            <td>Controls Help overlay</td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td><span class="key">ESC</span> / <span class="key">F3</span></td>
+                                                            <td>Pause menu / Telemetry readout</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>
@@ -1029,6 +1155,15 @@
                 <div class="js-map-container map-container">
                     <img class="js-texture texture" loading="lazy">
                     <div class="js-player player"></div>
+                    <div class="map-quick-jumps" role="group" aria-label="Quick teleport zones">
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="landing">Landing</button>
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="projects">Projects</button>
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="lab">Skills Lab</button>
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="career">Career</button>
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="social">Social</button>
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="circuit">Circuit</button>
+                        <button type="button" class="map-jump-btn js-map-jump-btn" data-respawn="achievements">Achievements</button>
+                    </div>
                 </div>
             </div>
 

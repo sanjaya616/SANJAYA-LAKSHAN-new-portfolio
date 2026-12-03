@@ -20,6 +20,13 @@ export class Player
         this.boosting = 0
         this.braking = 0
         this.handbraking = 0
+        this.lookBack = false
+        this.submergedDuration = 0
+        this._trackedListeners = []
+        this._timePlayedSaveInterval = null
+        this._nippleJumpTimeout = null
+        this._mobileJumpTimeout = null
+        this._boundaryWarned = false
         this.touchControls = { brake: false, drift: false }
         this.suspensions = ['low', 'low', 'low', 'low']
 
@@ -239,7 +246,8 @@ export class Player
             { name: 'suspensionsBackRight',  categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad3', 'Keyboard.Digit4' ] },
             { name: 'suspensionsBackLeft',   categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.Numpad1', 'Keyboard.Digit1' ] },
             { name: 'interact',              categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.Enter', 'Keyboard.KeyE', 'Keyboard.KeyF', 'Gamepad.cross' ] },
-            { name: 'honk',                  categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.KeyH', 'Gamepad.l3' ] },
+            { name: 'honk',                  categories: [ 'wandering', 'racing', 'cinematic' ], keys: [ 'Keyboard.KeyG', 'Gamepad.l3' ] },
+            { name: 'lookBack',              categories: [ 'wandering', 'racing'              ], keys: [ 'Keyboard.KeyQ' ] },
         ])
 
         // Mobile Touch Drive Controls (Brake, Drift, Jump, Respawn)
@@ -260,11 +268,13 @@ export class Player
         const hudRespawnBtn = document.querySelector('.js-hud-respawn-btn')
         if(hudRespawnBtn)
         {
-            hudRespawnBtn.addEventListener('click', () =>
+            const onRespawnClick = () =>
             {
                 if(this.state === Player.STATE_DEFAULT)
                     this.respawn()
-            })
+            }
+            hudRespawnBtn.addEventListener('click', onRespawnClick)
+            this._trackedListeners.push({ target: hudRespawnBtn, type: 'click', fn: onRespawnClick })
         }
 
         // Honk
@@ -324,7 +334,6 @@ export class Player
         })
 
         // Nipple tap jump
-        let nippleJumpTimeout = null
         this.game.inputs.nipple.events.on('tap', () =>
         {
             this.game.inputs.nipple.jump()
@@ -332,10 +341,10 @@ export class Player
             for(let i = 0; i < 4; i++)
                 this.suspensions[i] = 'high'
 
-            if(nippleJumpTimeout)
-                clearTimeout(nippleJumpTimeout)
+            if(this._nippleJumpTimeout)
+                clearTimeout(this._nippleJumpTimeout)
             
-            nippleJumpTimeout = setTimeout(() =>
+            this._nippleJumpTimeout = setTimeout(() =>
             {
                 for(let i = 0; i < 4; i++)
                     this.suspensions[i] = 'low'
@@ -372,7 +381,9 @@ export class Player
             for(let i = 0; i < 4; i++)
                 this.suspensions[i] = 'high'
             this.sounds.suspensions.play(4)
-            setTimeout(() =>
+            if(this._mobileJumpTimeout)
+                clearTimeout(this._mobileJumpTimeout)
+            this._mobileJumpTimeout = setTimeout(() =>
             {
                 for(let i = 0; i < 4; i++)
                     this.suspensions[i] = 'low'
@@ -519,10 +530,34 @@ export class Player
         this.timePlayed.session = 0
         this.timePlayed.achieved = false
 
-        setInterval(() =>
+        this._timePlayedSaveInterval = setInterval(() =>
         {
             localStorage.setItem('timePlayed', this.timePlayed.all)
         }, 1000)
+    }
+
+    destroy()
+    {
+        if(this._timePlayedSaveInterval)
+        {
+            clearInterval(this._timePlayedSaveInterval)
+            this._timePlayedSaveInterval = null
+        }
+        if(this._nippleJumpTimeout)
+        {
+            clearTimeout(this._nippleJumpTimeout)
+            this._nippleJumpTimeout = null
+        }
+        if(this._mobileJumpTimeout)
+        {
+            clearTimeout(this._mobileJumpTimeout)
+            this._mobileJumpTimeout = null
+        }
+        if(this.unstuck?.delay)
+            this.unstuck.delay.kill()
+        for(const item of this._trackedListeners)
+            item.target?.removeEventListener(item.type, item.fn)
+        this._trackedListeners = []
     }
 
     respawn(respawnName = null, callback = null)
@@ -585,6 +620,7 @@ export class Player
         this.boosting = 0
         this.braking = 0
         this.handbraking = 0
+        this.lookBack = false
 
         if(this.state !== Player.STATE_DEFAULT)
             return
@@ -597,6 +633,12 @@ export class Player
 
         if(this.game.inputs.actions.get('backward').active)
             this.accelerating -= this.game.inputs.actions.get('backward').value
+
+        /**
+         * Look back
+         */
+        if(this.game.inputs.actions.get('lookBack')?.active)
+            this.lookBack = true
 
         /**
          * Boosting
@@ -737,7 +779,34 @@ export class Player
         if(this.game.achievements.groups.get('distanceDriven') && distanceDrivenKm > this.game.achievements.groups.get('distanceDriven').progress)
         {
             this.game.achievements.setProgress('distanceDriven', distanceDrivenKm)
+        }
 
+        // Outer sea perimeter soft containment (allows sea achievement at > 120 while keeping world bounded)
+        const maxWorldRadius = Math.max(145, ((this.game.terrain?.size || 192) * 0.76))
+        if(this.state === Player.STATE_DEFAULT && (Math.abs(this.position.x) > maxWorldRadius || Math.abs(this.position.z) > maxWorldRadius))
+        {
+            const body = this.game.physicalVehicle.chassis.physical.body
+            const clampedX = Math.max(-maxWorldRadius, Math.min(maxWorldRadius, this.position.x))
+            const clampedZ = Math.max(-maxWorldRadius, Math.min(maxWorldRadius, this.position.z))
+            const lv = body.linvel()
+            body.setTranslation({ x: clampedX, y: this.position.y, z: clampedZ }, true)
+            body.setLinvel({ x: lv.x * 0.25, y: lv.y, z: lv.z * 0.25 }, true)
+        }
+
+        // Deep water submersion kill-plane safe recovery
+        const waterDepthElevation = this.game.water?.depthElevation ?? -2.5
+        if(this.state === Player.STATE_DEFAULT && this.position.y < waterDepthElevation - 1.5)
+        {
+            this.submergedDuration += this.game.ticker.deltaScaled || 0.016
+            if(this.submergedDuration > 0.85)
+            {
+                this.submergedDuration = 0
+                this.respawn()
+            }
+        }
+        else
+        {
+            this.submergedDuration = 0
         }
     }
 }

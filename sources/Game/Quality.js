@@ -15,17 +15,19 @@ export class Quality
         const motionQuery = typeof window.matchMedia === 'function'
             ? window.matchMedia('(prefers-reduced-motion: reduce)')
             : null
+        this._motionQuery = motionQuery
         this.reducedMotion = Boolean(motionQuery?.matches)
         document.documentElement.classList.toggle('is-reduced-motion', this.reducedMotion)
 
         if(motionQuery && typeof motionQuery.addEventListener === 'function')
         {
-            motionQuery.addEventListener('change', (event) =>
+            this._onMotionChange = (event) =>
             {
                 this.reducedMotion = event.matches
                 document.documentElement.classList.toggle('is-reduced-motion', this.reducedMotion)
                 this.events.trigger('reducedMotionChange', [ this.reducedMotion ])
-            })
+            }
+            motionQuery.addEventListener('change', this._onMotionChange)
         }
 
         // Debug
@@ -61,5 +63,11 @@ export class Quality
             
         this.level = level
         this.events.trigger('change', [ this.level ])
+    }
+
+    destroy()
+    {
+        if(this._motionQuery && this._onMotionChange && typeof this._motionQuery.removeEventListener === 'function')
+            this._motionQuery.removeEventListener('change', this._onMotionChange)
     }
 }

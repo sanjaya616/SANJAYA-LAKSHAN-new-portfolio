@@ -20,16 +20,32 @@ export class Menu
         // this.pending = null
         this.default = null
         this.events = new Events()
+        this._cleanupListeners = []
 
         this.setTrigger()
         this.setClose()
         this.setItems()
         this.setGamepad()
         
-        this.element.addEventListener('transitionend', () =>
+        this._listen(this.element, 'transitionend', () =>
         {
             this.onTransitionEnded()
         })
+    }
+
+    _listen(target, type, fn)
+    {
+        if(!target)
+            return
+        target.addEventListener(type, fn)
+        this._cleanupListeners.push(() => target.removeEventListener(type, fn))
+    }
+
+    destroy()
+    {
+        for(const off of this._cleanupListeners)
+            off()
+        this._cleanupListeners = []
     }
 
     onTransitionEnded()
@@ -54,7 +70,7 @@ export class Menu
     {
         const element = document.querySelector('.js-menu-trigger')
 
-        element.addEventListener('click', (event) =>
+        this._listen(element, 'click', (event) =>
         {
             event.preventDefault()
 
@@ -63,7 +79,7 @@ export class Menu
             else
                 this.open()
         })
-        element.addEventListener('keydown', (event) =>
+        this._listen(element, 'keydown', (event) =>
         {
             event.preventDefault()
         })
@@ -75,20 +91,20 @@ export class Menu
 
         for(const element of closeElements)
         {
-            element.addEventListener('click', () =>
+            this._listen(element, 'click', () =>
             {
                 this.pending = null
                 this.close()
             })
         }
 
-        this.element.addEventListener('click', (event) =>
+        this._listen(this.element, 'click', (event) =>
         {
             if(event.target === this.element)
                 this.close()
         })
 
-        document.addEventListener('keydown', (event) =>
+        this._listen(document, 'keydown', (event) =>
         {
             if(event.key === 'Escape' && this.game.isWebGLFallback && (this.state === Menu.OPEN || this.state === Menu.OPENING))
                 this.close()
@@ -123,7 +139,7 @@ export class Menu
             if(tabsElement)
                 item.tabs = new Tabs(tabsElement)
 
-            item.navigationElement.addEventListener('click', (event) =>
+            this._listen(item.navigationElement, 'click', (event) =>
             {
                 event.preventDefault()
 

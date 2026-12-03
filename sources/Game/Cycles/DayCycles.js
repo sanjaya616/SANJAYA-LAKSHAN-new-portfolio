@@ -21,6 +21,28 @@ export class DayCycles extends Cycles
         return presets
     }
 
+    isNight()
+    {
+        return Boolean(this.intervalEvents.get('night')?.inInterval)
+    }
+
+    getTimeOfDay()
+    {
+        return this.isNight() ? 'night' : 'day'
+    }
+
+    setTimeOfDay(mode = 'toggle', duration = 1.6)
+    {
+        const targetNight = mode === 'toggle' ? !this.isNight() : mode === 'night'
+        const targetPreset = targetNight ? presets.night : presets.day
+        this.override.start({
+            progress: targetNight ? 0.47 : 0.06,
+            ...targetPreset
+        }, duration)
+        this.events.trigger('timeOfDayChange', [ targetNight ? 'night' : 'day' ])
+        return targetNight ? 'night' : 'day'
+    }
+
     getKeyframesDescriptions()
     {
         // Debug

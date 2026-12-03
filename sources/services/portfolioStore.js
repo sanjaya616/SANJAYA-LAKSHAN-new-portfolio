@@ -18,6 +18,43 @@ const FALLBACK_SERVICE_BY_SLUG = new Map(
     servicesFallback.map((item) => [ item.id, item ])
 )
 
+function normalizeCertification(raw, idx = 0)
+{
+    if (!raw || typeof raw !== 'object')
+        return null
+    const title = String(raw.title || raw.name || '').trim()
+    const issuer = String(raw.issuer || '').trim()
+    if (!title && !issuer)
+        return null
+    return {
+        id: raw.id || `cert-${idx + 1}`,
+        title: title || issuer,
+        issuer,
+        period: String(raw.period || raw.date || '').trim(),
+        description: String(raw.description || (raw.credentialId ? `Credential ID: ${raw.credentialId}` : '')).trim(),
+        imageUrl: sanitizeHref(raw.imageUrl || raw.assetUrl),
+        credentialUrl: sanitizeHref(raw.credentialUrl || raw.verificationUrl)
+    }
+}
+
+function normalizeAchievement(raw, idx = 0)
+{
+    if (!raw || typeof raw !== 'object')
+        return null
+    const title = String(raw.title || '').trim()
+    if (!title)
+        return null
+    return {
+        id: raw.id || `ach-${idx + 1}`,
+        title,
+        issuer: String(raw.issuer || raw.category || '').trim(),
+        period: String(raw.period || raw.date || '').trim(),
+        description: String(raw.description || '').trim(),
+        imageUrl: sanitizeHref(raw.imageUrl),
+        credentialUrl: sanitizeHref(raw.credentialUrl || raw.linkUrl)
+    }
+}
+
 function normalizeFallbackProfile(src)
 {
     return {
@@ -34,9 +71,17 @@ function normalizeFallbackProfile(src)
         languages: Array.isArray(src.languages) ? [ ...src.languages ] : [],
         introduction: Array.isArray(src.introduction) ? [ ...src.introduction ] : [],
         aboutDetails: src.aboutDetails || {},
+        hobbies: Array.isArray(src.hobbies) ? [ ...src.hobbies ] : [],
+        gameAboutText: src.gameAboutText || '',
+        photoWall: Array.isArray(src.photoWall) ? [ ...src.photoWall ] : [],
         experienceEntries: Array.isArray(src.experienceEntries) ? [ ...src.experienceEntries ] : [],
         highlights: Array.isArray(src.highlights) ? [ ...src.highlights ] : [],
-        certifications: Array.isArray(src.certifications) ? [ ...src.certifications ] : [],
+        certifications: Array.isArray(src.certifications)
+            ? src.certifications.map(normalizeCertification).filter(Boolean)
+            : [],
+        achievements: Array.isArray(src.achievements)
+            ? src.achievements.map(normalizeAchievement).filter(Boolean)
+            : [],
         email: src.contact?.email || '',
         phone: src.contact?.phone || '',
         githubUrl: src.contact?.github || '',
@@ -59,6 +104,7 @@ function normalizeFallbackProfile(src)
             experience: true,
             highlights: true,
             certifications: true,
+            achievements: true,
             services: true,
             contact: true,
             world3d: true
@@ -92,6 +138,23 @@ function normalizeProject(raw, index = 0)
         isCover: Boolean(m.isCover ?? idx === 0),
         sortOrder: idx + 1
     }))
+
+    const rawChallengePairs = Array.isArray(mergedRaw.challengePairs) ? mergedRaw.challengePairs : []
+    const challengePairs = rawChallengePairs
+        .filter((pair) => pair && (pair.challenge || pair.solution))
+        .map((pair) => ({
+            challenge: String(pair.challenge || '').trim(),
+            solution: String(pair.solution || '').trim()
+        }))
+
+    const rawProcessSteps = Array.isArray(mergedRaw.processSteps) ? mergedRaw.processSteps : []
+    const processSteps = rawProcessSteps
+        .map((step) => String(step || '').trim())
+        .filter(Boolean)
+
+    const groupedStack = mergedRaw.groupedStack && typeof mergedRaw.groupedStack === 'object' && !Array.isArray(mergedRaw.groupedStack)
+        ? mergedRaw.groupedStack
+        : {}
 
     return {
         id: raw.id || slugKey,
@@ -127,18 +190,23 @@ function normalizeProject(raw, index = 0)
                 ? [ ...mergedRaw.plannedFeatures ]
                 : [],
         technologies: Array.isArray(mergedRaw.technologies) ? [ ...mergedRaw.technologies ] : [],
+        groupedStack,
         contribution: mergedRaw.contribution || mergedRaw.contributions || mergedRaw.role || '',
         contributions: mergedRaw.contributions || mergedRaw.contribution || mergedRaw.role || '',
         architecture: mergedRaw.architecture || mergedRaw.implementationDetails || '',
         implementationDetails: mergedRaw.implementationDetails || '',
         challenges: mergedRaw.challenges || '',
         solutions: mergedRaw.solutions || '',
+        challengePairs,
+        processSteps,
         results: mergedRaw.results || '',
         lessonsLearned: mergedRaw.lessonsLearned || '',
         liveUrl: sanitizeHref(raw.liveUrl !== undefined ? raw.liveUrl : (raw.url ?? staticBase.liveUrl)),
         repoUrl: sanitizeHref(raw.repoUrl !== undefined ? raw.repoUrl : staticBase.repoUrl),
         docsUrl: sanitizeHref(raw.docsUrl !== undefined ? raw.docsUrl : (raw.documentationUrl ?? staticBase.documentationUrl)),
-        videoUrl: sanitizeHref(raw.videoUrl),
+        videoUrl: sanitizeHref(raw.videoUrl !== undefined ? raw.videoUrl : mergedRaw.videoUrl),
+        caseStudyPdfUrl: sanitizeHref(raw.caseStudyPdfUrl !== undefined ? raw.caseStudyPdfUrl : mergedRaw.caseStudyPdfUrl),
+        billboardImageUrl: sanitizeHref(raw.billboardImageUrl !== undefined ? raw.billboardImageUrl : mergedRaw.billboardImageUrl),
         coverImageUrl: coverUrl,
         coverImageAlt: mergedRaw.coverImageAlt || `${mergedRaw.title} preview`,
         media: mediaNormalized,
@@ -274,6 +342,15 @@ class PortfolioStore
                         githubUrl: sanitizeHref(data.profile.githubUrl) || this.profile.githubUrl,
                         linkedinUrl: sanitizeHref(data.profile.linkedinUrl) || this.profile.linkedinUrl,
                         aboutDetails: { ...this.profile.aboutDetails, ...(data.profile.aboutDetails || {}) },
+                        hobbies: Array.isArray(data.profile.hobbies)
+                            ? data.profile.hobbies
+                            : this.profile.hobbies,
+                        gameAboutText: typeof data.profile.gameAboutText === 'string'
+                            ? data.profile.gameAboutText
+                            : this.profile.gameAboutText,
+                        photoWall: Array.isArray(data.profile.photoWall)
+                            ? data.profile.photoWall
+                            : this.profile.photoWall,
                         experienceEntries: Array.isArray(data.profile.experienceEntries)
                             ? data.profile.experienceEntries
                             : this.profile.experienceEntries,
@@ -281,8 +358,11 @@ class PortfolioStore
                             ? data.profile.highlights
                             : this.profile.highlights,
                         certifications: Array.isArray(data.profile.certifications)
-                            ? data.profile.certifications
-                            : this.profile.certifications
+                            ? data.profile.certifications.map(normalizeCertification).filter(Boolean)
+                            : this.profile.certifications,
+                        achievements: Array.isArray(data.profile.achievements)
+                            ? data.profile.achievements.map(normalizeAchievement).filter(Boolean)
+                            : this.profile.achievements
                     }
                 }
                 if (Array.isArray(data.projects))

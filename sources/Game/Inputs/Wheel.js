@@ -7,11 +7,18 @@ export class Wheel
     {
         this.events = new Events()
 
-        addEventListener('wheel', (_event) =>
+        this._onWheel = (_event) =>
         {
             const normalized = normalizeWheel(_event)
 
             this.events.trigger('roll', [ _event.shiftKey ? normalized.spinX : normalized.spinY ])
-        }, { passive: true })
+        }
+        window.addEventListener('wheel', this._onWheel, { passive: true })
+    }
+
+    destroy()
+    {
+        if(this._onWheel)
+            window.removeEventListener('wheel', this._onWheel)
     }
 }

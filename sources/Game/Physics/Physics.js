@@ -27,6 +27,9 @@ export class Physics
 
         this.physicals = []
         this.tempPosition = { x: 0, y: 0, z: 0 }
+        this.fixedTimestep = 1 / 60
+        this.accumulator = 0
+        this.maxSubsteps = 3
 
         this.groups = {
             all: 0b0000000000000001,
@@ -130,6 +133,9 @@ export class Physics
 
         if(typeof _physicalDescription.sleeping !== 'undefined')
             rigidBodyDesc.setSleeping(_physicalDescription.sleeping)
+
+        if(typeof _physicalDescription.ccd !== 'undefined')
+            rigidBodyDesc.setCcdEnabled(Boolean(_physicalDescription.ccd))
 
         if(typeof _physicalDescription.enabled !== 'undefined')
             rigidBodyDesc.setEnabled(_physicalDescription.enabled)
@@ -240,12 +246,11 @@ export class Physics
 
     update()
     {
-        this.world.timestep = this.game.ticker.deltaScaled
-    
+        const frameDelta = Math.min(Math.max(this.game.ticker.deltaScaled || 0.016, 0), 0.05)
+
         for(const physical of this.physicals)
         {
             const waterDepth = Math.max(- physical.body.translation(this.tempPosition).y, this.game.water.surfaceElevation)
-            // physical.body.setGravityScale(1 + waterDepth * physical.waterGravityMultiplier)
 
             if(waterDepth > 0)
             {
@@ -258,36 +263,45 @@ export class Physics
                 physical.body.setAngularDamping(physical.angularDamping)
             }
         }
-        
-        // this.world.step()
-        this.world.step(this.eventQueue)
 
-        // // Works but not handy
-        // this.eventQueue.drainCollisionEvents((handle1, handle2, started) =>
-        // {
-        //     if(started)
-        //     {
-        //         const collider1 = this.world.getCollider(handle1)
-        //         const collider2 = this.world.getCollider(handle2)
+        this.accumulator += frameDelta
+        let substeps = 0
 
-        //         console.log('---')
-        //         console.log(handle1)
-        //         console.log(handle2)
-        //         console.log(collider1)
-        //         console.log(collider2)
-        //     }
-        // })
+        while(this.accumulator >= this.fixedTimestep && substeps < this.maxSubsteps)
+        {
+            this.world.timestep = this.fixedTimestep
+            this.world.step(this.eventQueue)
+            this.accumulator -= this.fixedTimestep
+            substeps++
 
-        // Doesn't work
+            this.drainContacts()
+        }
+
+        // If frame rate drops or timeScale < 1 and accumulator hasn't reached full step, advance cleanly with clamped remainder on first tick
+        if(substeps === 0 && frameDelta > 0)
+        {
+            this.world.timestep = this.accumulator
+            this.world.step(this.eventQueue)
+            this.accumulator = 0
+            this.drainContacts()
+        }
+    }
+
+    drainContacts()
+    {
         this.eventQueue.drainContactForceEvents(event =>
         {
             // Retrieve colliders
             const collider1 = this.world.getCollider(event.collider1())
             const collider2 = this.world.getCollider(event.collider2())
+            if(!collider1 || !collider2)
+                return
 
             // Retrieve bodies
             const body1 = collider1.parent()
             const body2 = collider2.parent()
+            if(!body1 || !body2)
+                return
 
             // Retrieve callbacks
             const callback1 = body1.userData?.object?.physical?.onCollision
@@ -298,11 +312,11 @@ export class Physics
             {
                 const mass1 = body1.mass()
                 const mass2 = body2.mass()
-                const force = event.maxForceMagnitude() / (mass1 + mass2)
-                
+                const force = event.maxForceMagnitude() / Math.max(0.01, mass1 + mass2)
+
                 const position1 = body1.translation()
                 const position2 = body2.translation()
-                
+
                 const bodyPosition = (position1.x === 0 && position1.y === 0 && position1.z === 0) ? position2 : position1
 
                 if(typeof callback1 === 'function')

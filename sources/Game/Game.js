@@ -1,3 +1,4 @@
+import '../threejs-override.js'
 import * as THREE from 'three/webgpu'
 
 import { Debug } from './Debug.js'
@@ -48,6 +49,7 @@ import { PreRenderer } from './PreRenderer.js'
 import { Options } from './Options.js'
 import gsap from 'gsap'
 import { Map } from './Map.js'
+import { GameHUD } from './GameHUD.js'
 import { PortfolioUI } from './PortfolioUI.js'
 
 export class Game
@@ -57,15 +59,19 @@ export class Game
         return Game.instance
     }
 
-    constructor()
+    constructor(options = {})
     {
         // Singleton
-        if(Game.instance)
+        if(Game.instance && !Game.instance.destroyed)
             return Game.instance
 
         Game.instance = this
+        this.destroyed = false
+        this._externalPortfolioUI = options.portfolioUI || null
+        if(typeof window !== 'undefined')
+            window.__SANJAYA_GAME_INSTANCE__ = this
 
-        this.init()
+        this.readyPromise = this.init()
     }
 
     async init()
@@ -92,7 +98,8 @@ export class Game
         this.viewport = new Viewport(this.domElement)
         this.modals = new Modals()
         this.menu = new Menu()
-        this.portfolioUI = new PortfolioUI()
+        this.portfolioUI = this._externalPortfolioUI || new PortfolioUI()
+        this.portfolioUI.bindGame(this)
         this.rendering = new Rendering()
 
         try
@@ -107,6 +114,9 @@ export class Game
             this.portfolioUI.enableFallbackMode()
             return
         }
+
+        if(this.destroyed)
+            return
 
         const compressed = !!import.meta.env.VITE_COMPRESSED
         const compressedModelSuffix = compressed ? '-compressed' : ''
@@ -177,22 +187,20 @@ export class Game
                 [ 'interactivePointsKeyIconATexture',      `interactivePoints/interactivePointsKeyIconA.${compressedTextureExtension}${cb}`,     compressedTextureFormat, (resource) => { resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false } ],
                 [ 'jukeboxMusicNotes',                     `jukebox/jukeboxMusicNotes.${compressedTextureExtension}${cb}`,                       compressedTextureFormat, (resource) => { resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false } ],
                 [ 'achievementsGlyphsTexture',             `achievements/glyphs.${compressedTextureExtension}${cb}`,                             compressedTextureFormat, (resource) => { resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.RepeatWrapping; } ],
-                [ 'careerFreelancerTexture',               `career/careerFreelancer.${compressedTextureExtension}${cb}`,                         compressedTextureFormat, (resource) => { resource.flipY = false; resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; } ],
-                [ 'careerHeticTexture',                    `career/careerHetic.${compressedTextureExtension}${cb}`,                              compressedTextureFormat, (resource) => { resource.flipY = false; resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; } ],
-                [ 'careerImmersiveGardenTexture',          `career/careerImmersiveGarden.${compressedTextureExtension}${cb}`,                    compressedTextureFormat, (resource) => { resource.flipY = false; resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; } ],
-                [ 'careerIRLTeacherTexture',               `career/careerIRLTeacher.${compressedTextureExtension}${cb}`,                         compressedTextureFormat, (resource) => { resource.flipY = false; resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; } ],
-                [ 'careerOnlineTeacherTexture',            `career/careerOnlineTeacher.${compressedTextureExtension}${cb}`,                      compressedTextureFormat, (resource) => { resource.flipY = false; resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; } ],
-                [ 'careerUzikTexture',                     `career/careerUzik.${compressedTextureExtension}${cb}`,                               compressedTextureFormat, (resource) => { resource.flipY = false; resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; } ],
                 [ 'timeMachineScreenMGSTexture',           `timeMachine/timeMachineScreenMGS.${compressedTextureExtension}${cb}`,                compressedTextureFormat, (resource) => { resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; resource.colorSpace = THREE.SRGBColorSpace; } ],
                 [ 'timeMachineScreenFolioTexture',         `timeMachine/timeMachineScreenFolio.${compressedTextureExtension}${cb}`,              compressedTextureFormat, (resource) => { resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false; resource.wrapS = THREE.ClampToEdgeWrapping; resource.wrapT = THREE.ClampToEdgeWrapping; resource.colorSpace = THREE.SRGBColorSpace; } ],
             ],
             (toLoad, total) =>
             {
-                this.world.intro.updateProgress(1 - toLoad / total)
+                if(!this.destroyed)
+                    this.world?.intro?.updateProgress(1 - toLoad / total)
             }
         )
 
         const [ newResources, RAPIER ] = await Promise.all([ resourcesPromise, rapierPromise ])
+        if(this.destroyed)
+            return
+
         this.RAPIER = RAPIER
         this.resources = { ...newResources, ...this.resources }
 
@@ -212,6 +220,7 @@ export class Game
         // this.monitoring = new Monitoring()
         this.world.step(1)
         this.overlay = new Overlay()
+        this.gameHUD = new GameHUD()
 
         // Pre-render if quality high
         if(this.quality.level === 0 && this.rendering.renderer.backend.isWebGPUBackend)
@@ -219,7 +228,8 @@ export class Game
 
         this.ticker.wait(3, () =>
         {
-            this.reveal.updateStep(0)
+            if(!this.destroyed)
+                this.reveal.updateStep(0)
         })
 
         // Debug achievement
@@ -285,6 +295,94 @@ export class Game
                 this.achievements.setProgress('reset', 1)
             })
         })
+    }
+
+    destroy()
+    {
+        if(this.destroyed)
+            return
+        this.destroyed = true
+
+        try
+        {
+            gsap.globalTimeline?.clear?.()
+        }
+        catch
+        {
+            // Ignore GSAP clear edge cases
+        }
+
+        this.gameHUD?.destroy?.()
+        this.view?.destroy?.()
+        this.world?.visualVehicle?.destroy?.()
+        this.player?.destroy?.()
+        this.map?.destroy?.()
+        this.menu?.destroy?.()
+        this.modals?.destroy?.()
+        this.inputs?.destroy?.()
+        this.tracks?.destroy?.()
+        this.audio?.destroy?.()
+        this.viewport?.destroy?.()
+        this.quality?.destroy?.()
+        this.terrain?.gradientTexture?.dispose?.()
+        this.rendering?.destroy?.()
+
+        if(this.scene)
+        {
+            this.scene.traverse((obj) =>
+            {
+                if(obj.geometry && typeof obj.geometry.dispose === 'function')
+                    obj.geometry.dispose()
+
+                const materials = Array.isArray(obj.material) ? obj.material : [ obj.material ]
+                for(const mat of materials)
+                {
+                    if(!mat)
+                        continue
+                    for(const key of Object.keys(mat))
+                    {
+                        const val = mat[key]
+                        if(val && val.isTexture && typeof val.dispose === 'function')
+                            val.dispose()
+                    }
+                    if(typeof mat.dispose === 'function')
+                        mat.dispose()
+                }
+            })
+            this.scene.clear()
+        }
+
+        if(this.resources)
+        {
+            for(const key of Object.keys(this.resources))
+            {
+                const res = this.resources[key]
+                if(res && res.isTexture && typeof res.dispose === 'function')
+                    res.dispose()
+            }
+        }
+
+        try
+        {
+            this.physics?.world?.free?.()
+        }
+        catch
+        {
+            // Ignore Rapier free errors
+        }
+
+        document.documentElement.classList.remove('is-started')
+
+        if(typeof window !== 'undefined')
+        {
+            if(window.__SANJAYA_GAME_INSTANCE__ === this)
+                window.__SANJAYA_GAME_INSTANCE__ = null
+            if(window.game === this)
+                window.game = null
+        }
+
+        if(Game.instance === this)
+            Game.instance = null
     }
 }
 

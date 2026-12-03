@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu'
 import { Game } from './Game.js'
 import { Events } from './Events.js'
 import { clamp, lerp, remap, smoothstep } from './utilities/maths.js'
-import { dampExp, computeChaseCameraPose } from './utilities/vehicleDynamics.js'
+import { dampExp, computeChaseCameraPose, computeCameraFov } from './utilities/vehicleDynamics.js'
 import { mix, uniform, vec4, Fn, positionGeometry, attribute } from 'three/tsl'
 import gsap from 'gsap'
 import { alea } from 'seedrandom'
@@ -51,6 +51,10 @@ export class View
             azimuth: Math.PI * 0.25,
             initialized: false
         }
+        this.shake = {
+            strength: 0
+        }
+        this._domListeners = []
 
         if(this.game.debug.active)
         {
@@ -135,7 +139,6 @@ export class View
     setMode(mode, { immediate = false } = {})
     {
         const nextMeta = View.MODES.find(item => item.id === mode)
-            || (this.game.debug?.active && mode === View.MODE_FREE ? { id: View.MODE_FREE, key: 'free', label: 'FREE ORBIT' } : null)
         if(!nextMeta)
             return
 
@@ -148,6 +151,8 @@ export class View
 
         this.mode = nextMeta.id
         document.documentElement.dataset.cameraMode = nextMeta.key
+
+        this.game.world?.visualVehicle?.setFirstPersonVisibility?.(this.mode === View.MODE_FIRST_PERSON)
 
         this.focusPoint.isTracking = true
         this.focusPoint.smoothedPosition.copy(this.focusPoint.position)
@@ -241,13 +246,21 @@ export class View
         this.selectorContainer = document.querySelector('.js-camera-selector')
         this.mobileCycleBtn = document.querySelector('.js-camera-mobile-btn')
 
+        const trackDomListener = (element, type, fn, options) =>
+        {
+            if(!element)
+                return
+            element.addEventListener(type, fn, options)
+            this._domListeners.push({ element, type, fn, options })
+        }
+
         const guardHudPointer = (element) =>
         {
             if(!element)
                 return
             for(const evt of [ 'pointerdown', 'mousedown', 'touchstart' ])
             {
-                element.addEventListener(evt, (event) =>
+                trackDomListener(element, evt, (event) =>
                 {
                     event.stopPropagation()
                 }, { passive: true })
@@ -259,7 +272,7 @@ export class View
             guardHudPointer(this.selectorContainer)
             for(const button of this.selectorContainer.querySelectorAll('.js-camera-mode-btn'))
             {
-                button.addEventListener('click', (event) =>
+                trackDomListener(button, 'click', (event) =>
                 {
                     event.preventDefault()
                     event.stopPropagation()
@@ -274,7 +287,7 @@ export class View
         if(this.mobileCycleBtn)
         {
             guardHudPointer(this.mobileCycleBtn)
-            this.mobileCycleBtn.addEventListener('click', (event) =>
+            trackDomListener(this.mobileCycleBtn, 'click', (event) =>
             {
                 event.preventDefault()
                 event.stopPropagation()
@@ -283,6 +296,22 @@ export class View
         }
 
         this.updateCameraSelectorUI()
+    }
+
+    destroy()
+    {
+        if(this.transition?.tween)
+        {
+            this.transition.tween.kill()
+            this.transition.tween = null
+        }
+        for(const entry of this._domListeners)
+        {
+            entry.element?.removeEventListener(entry.type, entry.fn, entry.options)
+        }
+        this._domListeners = []
+        this.focusPoint?.helper?.removeFromParent?.()
+        this.speedLines?.mesh?.removeFromParent?.()
     }
 
     updateCameraSelectorUI()
@@ -865,6 +894,11 @@ export class View
         this._q1.setFromAxisAngle(this._v3, finalPitch)
         this._v2.applyQuaternion(this._q1)
 
+        // Look back flips camera view in First Person without harsh shake
+        const lookBack = Boolean(player?.lookBack)
+        if(lookBack)
+            this._v2.negate()
+
         // Look-at target 18m down the road
         this._v4.copy(this._targetPos).addScaledVector(this._v2, 18)
 
@@ -872,16 +906,21 @@ export class View
         this._m0.lookAt(this._targetPos, this._v4, this._v1)
         this._targetQuat.setFromRotationMatrix(this._m0)
 
-        if(Math.abs(fp.steerRoll) > 0.0005)
+        if(Math.abs(fp.steerRoll) > 0.0005 && !lookBack)
         {
             this._q0.setFromAxisAngle(this._v2.set(0, 0, 1), fp.steerRoll)
             this._targetQuat.multiply(this._q0)
         }
 
-        // Dynamic FOV for speed & reverse readability
-        const boostFactor = player?.boosting ? 1 : 0
-        const speedNorm = clamp(speed / 28, 0, 1)
-        this._targetFov = fp.fovBase + speedNorm * 5 + boostFactor * 4.5 + fp.reverseBlend * 4
+        // Dynamic FOV for speed, boost, drift & reverse readability
+        const boostFactor = Boolean(player?.boosting && Math.abs(player?.accelerating || 0) > 0.05)
+        this._targetFov = computeCameraFov({
+            mode: 'firstPerson',
+            speed,
+            isBoosting: boostFactor,
+            driftIntensity: pv?.driftIntensity || 0,
+            reverseBlend: fp.reverseBlend
+        })
     }
 
     update()
@@ -948,7 +987,9 @@ export class View
                 prevAzimuth: this.chase.azimuth,
                 forwardSpeed: pv.forwardSpeed,
                 speed: pv.speed,
-                isBoosting: Boolean(this.game.player?.boosting),
+                isBoosting: Boolean(this.game.player?.boosting && Math.abs(this.game.player?.accelerating || 0) > 0.05),
+                driftIntensity: pv.driftIntensity || 0,
+                lookBack: Boolean(this.game.player?.lookBack),
                 steering: this.game.player?.steering || 0,
                 zoomRatio: this.zoom.smoothedRatio,
                 dt
@@ -1010,6 +1051,23 @@ export class View
         }
 
         this.fogScale = dampExp(this.fogScale, targetFogScale, 8, dt)
+
+        // Subtle drift / impact micro-shake (disabled on reduced motion or cinematic lock)
+        if(!this.game.quality?.reducedMotion && !this.cinematic.active && pv)
+        {
+            const recentImpact = (this.game.ticker.elapsed - (pv.lastImpactTime || -99)) < 0.28
+                ? clamp((pv.lastImpactForce || 0) / 45, 0, 1) * 0.08
+                : 0
+            const driftJitter = (pv.driftIntensity || 0) > 0.35 ? pv.driftIntensity * 0.018 : 0
+            const targetShake = Math.max(recentImpact, driftJitter)
+            this.shake.strength = dampExp(this.shake.strength, targetShake, 14, dt)
+            if(this.shake.strength > 0.002)
+            {
+                const t = this.game.ticker.elapsed * 42
+                this._targetPos.x += Math.sin(t) * this.shake.strength
+                this._targetPos.y += Math.cos(t * 1.37) * this.shake.strength * 0.7
+            }
+        }
 
         // Apply active transition blend if switching camera modes
         if(this.transition && this.transition.weight > 0.001)

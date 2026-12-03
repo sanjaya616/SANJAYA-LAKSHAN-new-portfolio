@@ -3,6 +3,7 @@ import { Game } from '../../Game.js'
 import { InteractivePoints } from '../../InteractivePoints.js'
 import gsap from 'gsap'
 import labData from '../../../data/lab.js'
+import { portfolioStore } from '../../../services/portfolioStore.js'
 import { TextCanvas } from '../../TextCanvas.js'
 import { add, color, float, Fn, If, luminance, mix, mul, normalWorld, positionGeometry, positionWorld, sin, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { remapClamp, safeMod, signedModDelta } from '../../utilities/maths.js'
@@ -451,6 +452,43 @@ export class LabArea extends Area
             const resource = this.images.getResourceAndLoad(key)
         }
 
+        // Fallback CanvasTexture schematic card when any Lab texture cannot load
+        this.images.createFallbackTexture = (item) =>
+        {
+            const canvas = document.createElement('canvas')
+            canvas.width = 960
+            canvas.height = 540
+            const ctx = canvas.getContext('2d')
+
+            ctx.fillStyle = '#1D1C24'
+            ctx.fillRect(0, 0, 960, 540)
+            ctx.strokeStyle = '#58D5C9'
+            ctx.lineWidth = 6
+            ctx.strokeRect(24, 24, 912, 492)
+
+            ctx.fillStyle = '#EC6D2C'
+            ctx.font = '700 24px Nunito, sans-serif'
+            ctx.fillText((item?.category || 'LAB EXPERIMENT').toUpperCase(), 56, 108)
+
+            ctx.fillStyle = '#FFF9F0'
+            ctx.font = '900 48px Nunito, sans-serif'
+            ctx.fillText((item?.title || 'Lab Module').slice(0, 28), 56, 185)
+
+            const skillCount = (portfolioStore.skills || []).length
+            ctx.fillStyle = '#B8B2C2'
+            ctx.font = '700 24px Nunito, sans-serif'
+            ctx.fillText(`${skillCount} Core Skill Domains  •  Sanjaya Lakshan`, 56, 464)
+
+            const tex = new THREE.CanvasTexture(canvas)
+            tex.colorSpace = THREE.SRGBColorSpace
+            tex.flipY = false
+            tex.magFilter = THREE.LinearFilter
+            tex.minFilter = THREE.LinearFilter
+            tex.generateMipmaps = false
+            tex.needsUpdate = true
+            return tex
+        }
+
         // Get resource and load
         this.images.getResourceAndLoad = (key) =>
         {
@@ -464,6 +502,7 @@ export class LabArea extends Area
             {
                 resource = {}
                 resource.loaded = false
+                this.images.resources.set(key, resource)
 
                 const loaderType = key.endsWith('.ktx') ? 'textureKtx' : 'texture'
                 const loader = this.game.resourcesLoader.getLoader(loaderType)
@@ -483,13 +522,17 @@ export class LabArea extends Area
                         resource.loaded = true
                         
                         this.images.loadEnded(key)
+                    },
+                    undefined,
+                    () =>
+                    {
+                        const match = labData.find(d => d.image === key)
+                        resource.texture = this.images.createFallbackTexture(match)
+                        resource.loaded = true
+                        this.images.loadEnded(key)
                     }
                 )
-
-                // Save
-                this.images.resources.set(key, resource)
             }
-
 
             return resource
         }
@@ -858,51 +901,49 @@ export class LabArea extends Area
                         const loaderType = project.imageMini.endsWith('.ktx') ? 'textureKtx' : 'texture'
                         const loader = this.game.resourcesLoader.getLoader(loaderType)
 
+                        const applyMiniTexture = (loadedTexture) =>
+                        {
+                            loadedTexture.colorSpace = THREE.SRGBColorSpace
+                            loadedTexture.flipY = false
+                            loadedTexture.magFilter = THREE.LinearFilter
+                            loadedTexture.minFilter = THREE.LinearFilter
+                            loadedTexture.generateMipmaps = false
+                            loadedTexture.needsUpdate = true
+
+                            const alpha = uniform(0)
+                            const textureColor = texture(loadedTexture).rgb
+                            gsap.to(alpha, { value: 1, duration: 1, overwrite: true })
+
+                            const material = new MeshDefaultMaterial({
+                                colorNode: textureColor,
+                                hasWater: false,
+                                hasLightBounce: false,
+                                transparent: true
+                            })
+
+                            const baseOutput = material.outputNode
+                            
+                            material.outputNode = Fn(() =>
+                            {
+                                return vec4(
+                                    mix(
+                                        baseOutput.rgb,
+                                        textureColor,
+                                        this.shadeMix.images.mixUniform
+                                    ),
+                                    alpha
+                                )
+                            })()
+
+                            imageMesh.material = material
+                            imageMesh.visible = true
+                        }
+
                         loader.load(
                             `/lab/images/${project.imageMini}`,
-                            (loadedTexture) =>
-                            {
-                                loadedTexture.colorSpace = THREE.SRGBColorSpace
-                                loadedTexture.flipY = false
-                                loadedTexture.magFilter = THREE.LinearFilter
-                                loadedTexture.minFilter = THREE.LinearFilter
-                                loadedTexture.generateMipmaps = false
-                                loadedTexture.needsUpdate = true
-
-                                const alpha = uniform(0)
-                                const textureColor = texture(loadedTexture).rgb
-                                gsap.to(alpha, { value: 1, duration: 1, overwrite: true })
-
-                                loadedTexture.colorSpace = THREE.SRGBColorSpace
-                                loadedTexture.flipY = false
-                                loadedTexture.magFilter = THREE.LinearFilter
-                                loadedTexture.minFilter = THREE.LinearFilter
-                                loadedTexture.generateMipmaps = false
-
-                                const material = new MeshDefaultMaterial({
-                                    colorNode: textureColor,
-                                    hasWater: false,
-                                    hasLightBounce: false,
-                                    transparent: true
-                                })
-
-                                const baseOutput = material.outputNode
-                                
-                                material.outputNode = Fn(() =>
-                                {
-                                    return vec4(
-                                        mix(
-                                            baseOutput.rgb,
-                                            textureColor,
-                                            this.shadeMix.images.mixUniform
-                                        ),
-                                        alpha
-                                    )
-                                })()
-
-                                imageMesh.material = material
-                                imageMesh.visible = true
-                            }
+                            applyMiniTexture,
+                            undefined,
+                            () => applyMiniTexture(this.images.createFallbackTexture(project))
                         )
 
                         mini.startedLoading = true

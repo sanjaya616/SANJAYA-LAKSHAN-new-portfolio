@@ -5,12 +5,16 @@ import { color, float, Fn, luminance, max, mix, positionGeometry, step, texture,
 import gsap from 'gsap'
 import { clamp } from 'three/src/math/MathUtils.js'
 import { Area } from './Area.js'
+import { portfolioStore } from '../../../services/portfolioStore.js'
 
 export class CareerArea extends Area
 {
     constructor(references)
     {
         super(references)
+
+        this._generatedTextures = []
+        this._unsubscribePortfolio = null
 
         // Debug
         if(this.game.debug.active)
@@ -62,6 +66,40 @@ export class CareerArea extends Area
         })
     }
 
+    createPlaqueTexture(milestone, fallbackLabel = 'Verified Milestone')
+    {
+        const canvas = document.createElement('canvas')
+        canvas.width = 1024
+        canvas.height = 256
+        const ctx = canvas.getContext('2d')
+
+        // G-channel > 0.1 gives opaque slate stone mask while R-channel = 1.0 lights emissive accent text
+        ctx.fillStyle = '#00B800'
+        ctx.beginPath()
+        ctx.roundRect(14, 14, canvas.width - 28, canvas.height - 28, 22)
+        ctx.fill()
+
+        const title = milestone?.title || fallbackLabel
+        const sub = [ milestone?.period, milestone?.areaTag, milestone?.subtitle ].filter(Boolean).join('  •  ')
+
+        ctx.fillStyle = '#FFFFFF'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.font = '700 66px "Amatic SC", "Nunito", sans-serif'
+        ctx.fillText(title.toUpperCase().slice(0, 38), 48, 102)
+
+        ctx.fillStyle = '#D8FFD8'
+        ctx.font = '700 28px "Nunito", sans-serif'
+        ctx.fillText((sub || 'Software Engineering Journey').slice(0, 56), 48, 178)
+
+        const tex = new THREE.CanvasTexture(canvas)
+        tex.colorSpace = THREE.LinearSRGBColorSpace
+        tex.flipY = false
+        tex.needsUpdate = true
+        this._generatedTextures.push(tex)
+        return tex
+    }
+
     setLines()
     {
         this.lines = {}
@@ -85,7 +123,7 @@ export class CareerArea extends Area
             line.size = parseFloat(line.group.userData.size)
             line.hasEnd = line.group.userData.hasEnd
             line.color = line.group.userData.color
-            line.texture = this.game.resources[`${line.group.userData.texture}Texture`]
+            line.texture = this.createPlaqueTexture(null, line.group.userData.texture || 'Milestone')
 
             line.stone = line.group.children.find(child => child.name.startsWith('stone'))
             line.stone.position.y = 0
@@ -104,6 +142,7 @@ export class CareerArea extends Area
                 const material = new THREE.MeshLambertNodeMaterial({ transparent: true })
                 
                 const baseColor = colors[line.color]
+                line.textureUniform = texture(line.texture, uv())
 
                 material.outputNode = Fn(() =>
                 {
@@ -139,6 +178,37 @@ export class CareerArea extends Area
         {
             line.index = i++
         }
+
+        const applyMilestonesToLines = () =>
+        {
+            const milestones = portfolioStore.journey || []
+            this.lines.items.forEach((line, idx) =>
+            {
+                const m = milestones[idx % Math.max(1, milestones.length)] || null
+                const updatedTex = this.createPlaqueTexture(m, `Milestone ${idx + 1}`)
+                if(line.texture && typeof line.texture.dispose === 'function')
+                    line.texture.dispose()
+                line.texture = updatedTex
+                if(line.textMesh?.material)
+                {
+                    const baseColor = colors[line.color]
+                    line.textMesh.material.outputNode = Fn(() =>
+                    {
+                        const baseUv = uv().toVar()
+                        step(baseUv.x, line.labelReveal).lessThan(0.5).discard()
+                        const textureColor = texture(line.texture, baseUv)
+                        const alpha = step(0.1, max(textureColor.r, textureColor.g))
+                        const emissiveColor = baseColor.div(luminance(baseColor)).mul(1.7)
+                        const maskColor = color('#251f2b')
+                        return vec4(mix(maskColor, emissiveColor, textureColor.r), alpha)
+                    })()
+                    line.textMesh.material.needsUpdate = true
+                }
+            })
+        }
+
+        applyMilestonesToLines()
+        this._unsubscribePortfolio = portfolioStore.subscribe(applyMilestonesToLines)
 
         // Debug
         if(this.game.debug.active)
