@@ -18,6 +18,11 @@ export class VisualVehicle
         this.isFirstPerson = false
         this._tiltQuat = new THREE.Quaternion()
         this._tiltEuler = new THREE.Euler(0, 0, 0, 'YXZ')
+        this._screenVec = new THREE.Vector3()
+        this._smokeMatrix = new THREE.Matrix4()
+        this._smokePos = new THREE.Vector3()
+        this._smokeQuat = new THREE.Quaternion()
+        this._smokeScale = new THREE.Vector3()
 
         this.setParts()
         this.setMainGroundTrack()
@@ -86,11 +91,12 @@ export class VisualVehicle
 
         if(this.driftSmoke)
         {
-            for(const puff of this.driftSmoke.pool)
-                puff.mesh.removeFromParent()
-            this.driftSmoke.geometry.dispose()
-            this.driftSmoke.material.dispose()
+            this.driftSmoke.mesh?.removeFromParent()
+            this.driftSmoke.geometry?.dispose?.()
+            this.driftSmoke.material?.dispose?.()
         }
+
+        this.boostTrails?.trails?.destroy?.()
     }
 
     setParts()
@@ -456,10 +462,12 @@ export class VisualVehicle
     setDriftSmoke()
     {
         this.driftSmoke = {}
+        this.driftSmoke.maxCount = 24
+        this.driftSmoke.activeCount = 0
         this.driftSmoke.pool = []
         this.driftSmoke.cursor = 0
         this.driftSmoke.timer = 0
-        this.driftSmoke.geometry = new THREE.SphereGeometry(0.32, 7, 6)
+        this.driftSmoke.geometry = new THREE.SphereGeometry(0.32, 6, 5)
         this.driftSmoke.material = new THREE.MeshBasicNodeMaterial({
             color: '#F5E9D4',
             transparent: true,
@@ -467,19 +475,22 @@ export class VisualVehicle
             depthWrite: false
         })
 
-        for(let i = 0; i < 24; i++)
+        this.driftSmoke.mesh = new THREE.InstancedMesh(this.driftSmoke.geometry, this.driftSmoke.material, this.driftSmoke.maxCount)
+        this.driftSmoke.mesh.count = 0
+        this.driftSmoke.mesh.visible = false
+        this.driftSmoke.mesh.frustumCulled = false
+        this.driftSmoke.mesh.userData.preventPreRender = true
+        this.game.scene.add(this.driftSmoke.mesh)
+
+        for(let i = 0; i < this.driftSmoke.maxCount; i++)
         {
-            const mat = this.driftSmoke.material.clone()
-            const mesh = new THREE.Mesh(this.driftSmoke.geometry, mat)
-            mesh.visible = false
-            mesh.userData.preventPreRender = true
-            this.game.scene.add(mesh)
             this.driftSmoke.pool.push({
-                mesh,
-                mat,
                 active: false,
                 age: 0,
                 life: 0.65,
+                x: 0,
+                y: 0,
+                z: 0,
                 vx: 0,
                 vy: 0,
                 vz: 0,
@@ -488,21 +499,26 @@ export class VisualVehicle
         }
     }
 
+    getActiveParticleCount()
+    {
+        return this.driftSmoke?.activeCount || 0
+    }
+
     spawnDriftPuff(x, y, z, vx, vy, vz, intensity)
     {
-        const puff = this.driftSmoke.pool[this.driftSmoke.cursor]
-        this.driftSmoke.cursor = (this.driftSmoke.cursor + 1) % this.driftSmoke.pool.length
+        const limit = this.game.quality.level === 1 ? 10 : this.game.quality.level === 2 ? 16 : this.driftSmoke.maxCount
+        const puff = this.driftSmoke.pool[this.driftSmoke.cursor % limit]
+        this.driftSmoke.cursor = (this.driftSmoke.cursor + 1) % limit
         puff.active = true
         puff.age = 0
         puff.life = 0.45 + Math.random() * 0.3
+        puff.x = x
+        puff.y = y
+        puff.z = z
         puff.vx = vx
         puff.vy = vy
         puff.vz = vz
         puff.startScale = 0.45 + intensity * 0.45
-        puff.mesh.position.set(x, y, z)
-        puff.mesh.scale.setScalar(puff.startScale)
-        puff.mat.opacity = 0.25 + intensity * 0.35
-        puff.mesh.visible = true
     }
 
     updateDriftSmoke(dt, physicalVehicle)
@@ -536,24 +552,35 @@ export class VisualVehicle
             }
         }
 
-        for(const puff of this.driftSmoke.pool)
+        let activeIdx = 0
+        for(let i = 0; i < this.driftSmoke.pool.length; i++)
         {
+            const puff = this.driftSmoke.pool[i]
             if(!puff.active)
                 continue
             puff.age += dt
             if(puff.age >= puff.life)
             {
                 puff.active = false
-                puff.mesh.visible = false
                 continue
             }
             const t = puff.age / puff.life
-            puff.mesh.position.x += puff.vx * dt
-            puff.mesh.position.y += puff.vy * dt
-            puff.mesh.position.z += puff.vz * dt
-            puff.mesh.scale.setScalar(puff.startScale + t * 1.35)
-            puff.mat.opacity = (1 - t) * 0.45
+            puff.x += puff.vx * dt
+            puff.y += puff.vy * dt
+            puff.z += puff.vz * dt
+            const s = (puff.startScale + t * 1.35) * (1 - t * 0.35)
+            this._smokePos.set(puff.x, puff.y, puff.z)
+            this._smokeScale.setScalar(s)
+            this._smokeMatrix.compose(this._smokePos, this._smokeQuat, this._smokeScale)
+            this.driftSmoke.mesh.setMatrixAt(activeIdx, this._smokeMatrix)
+            activeIdx++
         }
+
+        this.driftSmoke.activeCount = activeIdx
+        this.driftSmoke.mesh.count = activeIdx
+        this.driftSmoke.mesh.visible = activeIdx > 0
+        if(activeIdx > 0)
+            this.driftSmoke.mesh.instanceMatrix.needsUpdate = true
     }
 
     setScreenPosition()
@@ -700,7 +727,7 @@ export class VisualVehicle
         }
 
         // Screen position
-        const vector = new THREE.Vector3()
+        const vector = this._screenVec
         vector.setFromMatrixPosition(this.parts.chassis.matrixWorld)
         vector.project(this.game.view.camera)
 

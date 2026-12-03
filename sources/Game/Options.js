@@ -26,16 +26,16 @@ export class Options
     {
         const element = this.element.querySelector('.js-quality-toggle')
         const text = element.querySelector('span')
-        text.textContent = this.game.quality.level === 0 ? 'High' : 'Low'
+        text.textContent = this.game.quality.tierName
 
         element.addEventListener('click', () =>
         {
-            this.game.quality.changeLevel(this.game.quality.level === 0 ? 1 : 0)
+            this.game.quality.cycleLevel()
         })
 
         this.game.quality.events.on('change', () =>
         {
-            text.textContent = this.game.quality.level === 0 ? 'High' : 'Low'
+            text.textContent = this.game.quality.tierName
         })
     }
 

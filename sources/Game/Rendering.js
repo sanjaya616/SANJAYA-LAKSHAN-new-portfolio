@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu'
-import { pass, mrt, output, emissive, renderOutput, vec4 } from 'three/tsl'
+import { pass, renderOutput } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { Game } from './Game.js'
+import { Quality } from './Quality.js'
 import { cheapDOF } from './Passes/cheapDOF.js'
 import { Inspector } from 'three/addons/inspector/Inspector.js'
 
@@ -12,6 +13,7 @@ export class Rendering
         this.game = Game.getInstance()
         this.isHidden = document.hidden
         this.paused = false
+        this.hasAdaptiveDowngraded = false
         this.frameMonitor = {
             frames: 0,
             lastSampleTime: performance.now(),
@@ -34,6 +36,16 @@ export class Rendering
         this._onVisibilityChange = () =>
         {
             this.isHidden = document.hidden
+            if(this.isHidden)
+            {
+                this.game.inputs?.releaseAll?.()
+            }
+            else if(!this.paused)
+            {
+                this.game.ticker?.resetDeltaBaseline?.()
+                this.frameMonitor.frames = 0
+                this.frameMonitor.lastSampleTime = performance.now()
+            }
         }
         document.addEventListener('visibilitychange', this._onVisibilityChange)
 
@@ -48,10 +60,37 @@ export class Rendering
         })
     }
 
+    setPaused(paused)
+    {
+        const next = Boolean(paused)
+        if(this.paused === next)
+            return
+        this.paused = next
+
+        if(!this.renderer)
+            return
+
+        if(next)
+        {
+            this.renderer.setAnimationLoop(null)
+        }
+        else
+        {
+            this.game.ticker?.resetDeltaBaseline?.()
+            this.frameMonitor.frames = 0
+            this.frameMonitor.lastSampleTime = performance.now()
+            this.renderer.setAnimationLoop(this._loopCallback)
+        }
+    }
+
     destroy()
     {
         if(this._onVisibilityChange)
             document.removeEventListener('visibilitychange', this._onVisibilityChange)
+        if(this._onContextLost && this.game.canvasElement)
+            this.game.canvasElement.removeEventListener('webglcontextlost', this._onContextLost)
+        if(this._qualityChangeHandler)
+            this.game.quality?.events?.off('change', this._qualityChangeHandler)
 
         if(this.renderer)
         {
@@ -78,7 +117,7 @@ export class Rendering
         this.renderer = new THREE.WebGPURenderer({
             canvas: this.game.canvasElement,
             forceWebGL: true,
-            antialias: this.game.viewport.pixelRatio < 2
+            antialias: this.game.viewport.pixelRatio < 1.5
         })
         this.renderer.setSize(this.game.viewport.width, this.game.viewport.height)
         this.renderer.setPixelRatio(this.game.viewport.pixelRatio)
@@ -86,15 +125,15 @@ export class Rendering
 
         this.renderer.domElement.classList.add('experience')
         this.renderer.shadowMap.enabled = true
-        // this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
-        this.renderer.setOpaqueSort((a, b) =>
+        this.renderer.setOpaqueSort((a, b) => a.renderOrder - b.renderOrder)
+        this.renderer.setTransparentSort((a, b) => a.renderOrder - b.renderOrder)
+
+        this._onContextLost = (event) =>
         {
-            return a.renderOrder - b.renderOrder
-        })
-        this.renderer.setTransparentSort((a, b) =>
-        {
-            return a.renderOrder - b.renderOrder
-        })
+            event.preventDefault()
+            this.game.handleFatalError?.(new Error('WebGL context lost'), 'Graphics context was lost on this device.')
+        }
+        this.game.canvasElement.addEventListener('webglcontextlost', this._onContextLost)
 
         if(location.hash.match(/inspector/i))
         {
@@ -103,8 +142,13 @@ export class Rendering
 
         await this.renderer.init()
 
-        // Make the renderer control the ticker only after initialization succeeds
-        this.renderer.setAnimationLoop((elapsedTime) => { this.game.ticker.update(elapsedTime) })
+        this._loopCallback = (elapsedTime) =>
+        {
+            this.game.ticker.update(elapsedTime)
+        }
+
+        if(!this.paused && !this.game.portfolioUI?.isReaderMode)
+            this.renderer.setAnimationLoop(this._loopCallback)
     }
 
     setPostprocessing()
@@ -115,27 +159,37 @@ export class Rendering
         const scenePassColor = scenePass.getTextureNode('output')
 
         this.bloomPass = bloom(scenePassColor)
-        this.bloomPass._nMips = this.game.quality.level === 0 ? 5 : 2
         this.bloomPass.threshold.value = 1
         this.bloomPass.strength.value = 0.25
         this.bloomPass.smoothWidth.value = 1
 
         this.cheapDOFPass = cheapDOF(renderOutput(scenePass))
 
-        // Quality
         const qualityChange = (level) =>
         {
-            if(level === 0)
+            if(level === Quality.HIGH)
             {
+                this.bloomPass._nMips = 4
+                this.bloomPass.strength.value = 0.25
                 this.postProcessing.outputNode = this.cheapDOFPass.add(this.bloomPass)
             }
-            else if(level === 1)
+            else if(level === Quality.MEDIUM)
             {
+                this.bloomPass._nMips = 2
+                this.bloomPass.strength.value = 0.22
                 this.postProcessing.outputNode = scenePassColor.add(this.bloomPass)
+            }
+            else
+            {
+                // LOW: direct output without bloom/DOF post-FX overhead
+                this.bloomPass._nMips = 1
+                this.bloomPass.strength.value = 0
+                this.postProcessing.outputNode = scenePassColor
             }
 
             this.postProcessing.needsUpdate = true
         }
+        this._qualityChangeHandler = qualityChange
         qualityChange(this.game.quality.level)
         this.game.quality.events.on('change', qualityChange)
 
@@ -159,8 +213,6 @@ export class Rendering
 
             blurPanel.addBinding(this.cheapDOFPass.start, 'value', { label: 'start', min: 0, max: 0.5, step: 0.001 })
             blurPanel.addBinding(this.cheapDOFPass.end, 'value', { label: 'end', min: 0, max: 0.5, step: 0.001 })
-            // blurPanel.addBinding(this.cheapDOFPass.size, 'value', { label: 'size', min: 1, max: 5, step: 1 })
-            // blurPanel.addBinding(this.cheapDOFPass.separation, 'value', { label: 'separation', min: 0, max: 5, step: 0.001 })
             blurPanel.addBinding(this.cheapDOFPass.repeats, 'value', { label: 'repeats', min: 1, max: 100, step: 1 })
             blurPanel.addBinding(this.cheapDOFPass.amount, 'value', { label: 'amount', min: 0, max: 0.02, step: 0.0001 })
         }
@@ -183,7 +235,6 @@ export class Rendering
 
         this.stats.update()
 
-        // Debug
         if(this.game.debug.active)
         {
              const debugPanel = this.debugPanel.addFolder({
@@ -222,11 +273,17 @@ export class Rendering
             if(fps < 38)
             {
                 this.frameMonitor.lowFpsStreak++
+                this.hasAdaptiveDowngraded = true
                 this.game.viewport.setDynamicScale(this.game.viewport.dynamicScale - 0.15)
-                if(this.frameMonitor.lowFpsStreak >= 2 && this.game.quality.level === 0)
-                    this.game.quality.changeLevel(1)
+                if(this.frameMonitor.lowFpsStreak >= 2)
+                {
+                    if(this.game.quality.level === Quality.HIGH)
+                        this.game.quality.changeLevel(Quality.MEDIUM, { adaptive: true })
+                    else if(this.game.quality.level === Quality.MEDIUM && this.frameMonitor.lowFpsStreak >= 3)
+                        this.game.quality.changeLevel(Quality.LOW, { adaptive: true })
+                }
             }
-            else if(fps > 55 && this.game.viewport.dynamicScale < 1)
+            else if(!this.hasAdaptiveDowngraded && fps > 55 && this.game.viewport.dynamicScale < 1)
             {
                 this.frameMonitor.lowFpsStreak = 0
                 this.game.viewport.setDynamicScale(this.game.viewport.dynamicScale + 0.1)
@@ -238,7 +295,7 @@ export class Rendering
         }
     }
 
-    async render()
+    render()
     {
         if(this.isHidden || this.paused || this.game.portfolioUI?.isReaderMode || !this.postProcessing)
             return

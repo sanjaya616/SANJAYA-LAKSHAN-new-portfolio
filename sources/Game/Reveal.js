@@ -265,11 +265,18 @@ export class Reveal
         }
 
         this.step = step
+        this.game.syncState?.()
     }
 
     update()
     {
         this.color.value.copy(this.game.dayCycles.properties.revealColor.value)
         this.intensity.value = this.game.dayCycles.properties.revealIntensity.value * this.intensityMultiplier
+    }
+
+    destroy()
+    {
+        this.clearSkipButton()
+        this.game.ticker?.events?.off('tick', this.update)
     }
 }

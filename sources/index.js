@@ -1,7 +1,7 @@
 import consoleLog from './data/consoleLog.js'
 import { PortfolioUI } from './Game/PortfolioUI.js'
 
-if(import.meta.env.VITE_LOG)
+if(import.meta.env.DEV && import.meta.env.VITE_LOG)
     console.log(...consoleLog)
 
 function canUseWebGL2()

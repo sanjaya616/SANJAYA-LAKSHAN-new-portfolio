@@ -15,8 +15,9 @@ export class Leaves
         //     return
 
         const power = Math.round(remap((this.game.yearCycles.properties.leaves.value), 0.25, 1, 7, 11))
-        this.count = Math.pow(2, power)
-        // this.count = Math.pow(2, 12)
+        const baseCount = Math.pow(2, power)
+        this.maxCount = Math.min(1024, baseCount)
+        this.count = this.maxCount
 
         // Debug
         if(this.game.debug.active)
@@ -30,11 +31,32 @@ export class Leaves
         this.setGeometry()
         this.setMaterial()
         this.setMesh()
+        this.applyQuality(this.game.quality.level)
 
-        this.game.ticker.events.on('tick', () =>
+        this._tickCallback = () =>
         {
             this.update()
-        }, 10)
+        }
+        this.game.ticker.events.on('tick', this._tickCallback, 10)
+
+        this._qualityCallback = (level) => this.applyQuality(level)
+        this.game.quality.events.on('change', this._qualityCallback)
+    }
+
+    applyQuality(level)
+    {
+        const target = level === 1 ? Math.min(256, this.maxCount) : level === 2 ? Math.min(512, this.maxCount) : this.maxCount
+        this.count = target
+        if(this.mesh)
+        {
+            this.mesh.count = target
+            this.mesh.castShadow = level === 0
+        }
+    }
+
+    getActiveParticleCount()
+    {
+        return this.mesh?.visible ? this.count : 0
     }
 
     setGeometry()
@@ -301,6 +323,16 @@ export class Leaves
         this.game.rendering.renderer.computeAsync(this.updateCompute)
 
         this.explosion.value.w = 0 // Reset potential explosion
+    }
 
+    destroy()
+    {
+        if(this._tickCallback)
+            this.game.ticker?.events?.off('tick', this._tickCallback)
+        if(this._qualityCallback)
+            this.game.quality?.events?.off('change', this._qualityCallback)
+        this.mesh?.removeFromParent()
+        this.geometry?.dispose?.()
+        this.material?.dispose?.()
     }
 }

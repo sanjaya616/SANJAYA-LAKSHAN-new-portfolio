@@ -3,6 +3,7 @@ import { Game } from '../Game.js'
 import { Events } from '../Events.js'
 import { lerp, remap, remapClamp, smallestAngle } from '../utilities/maths.js'
 import { computeProgressiveSteering, computeDriftDynamics } from '../utilities/vehicleDynamics.js'
+import { isSimulationActiveState } from '../GameState.js'
 
 export class PhysicsVehicle
 {
@@ -27,10 +28,19 @@ export class PhysicsVehicle
         this.driftIntensity = 0
         this.driftAngleDeg = 0
         this.isDrifting = false
+        this._wasDrifting = false
+        this._lowSlipTimer = 0
         this.sideSpeed = 0
         this.nitro = 100
         this.lastImpactForce = 0
         this.lastImpactTime = 0
+
+        this._v0 = new THREE.Vector3()
+        this._v1 = new THREE.Vector3()
+        this._upVec = new THREE.Vector3(0, 1, 0)
+        this._downVec = new THREE.Vector3(0, -1, 0)
+        this._q0 = new THREE.Quaternion()
+        this._e0 = new THREE.Euler()
 
         this.sideward = new THREE.Vector3(0, 0, 1)
         this.upward = new THREE.Vector3(0, 1, 0)
@@ -40,6 +50,13 @@ export class PhysicsVehicle
         this.velocity = new THREE.Vector3()
         this.direction = this.forward.clone()
         this.speed = 0
+        this.xzSpeed = 0
+        this.forwardSpeed = 0
+        this.forwardRatio = 1
+        this.goingForward = true
+        this.xRotation = 0
+        this.yRotation = 0
+        this.zRotation = 0
         this.suspensionsHeights = {
             low: 0.88,
             mid: 1.23,
@@ -254,7 +271,7 @@ export class PhysicsVehicle
 
         this.upsideDown.test = () =>
         {
-            this.upsideDown.ratio = this.upward.dot(new THREE.Vector3(0, - 1, 0)) * 0.5 + 0.5
+            this.upsideDown.ratio = this.upward.dot(this._downVec) * 0.5 + 0.5
 
             if(this.upsideDown.ratio > this.upsideDown.threshold)
             {
@@ -422,7 +439,7 @@ export class PhysicsVehicle
             accumulatedXAngle = 0
             accumulatedZAngle = 0
 
-            const up = new THREE.Vector3(0, 1, 0)
+            const up = this._upVec
             const sidewardDot = up.dot(this.sideward)
             const forwardDot = up.dot(this.forward)
             const upwarddDot = up.dot(this.upward)
@@ -431,14 +448,14 @@ export class PhysicsVehicle
             const forwardAbsolute = Math.abs(forwardDot)
             const upwarddAbsolute = Math.abs(upwarddDot)
 
-            const impulse = new THREE.Vector3(0, 1, 0).multiplyScalar(this.flip.force * this.chassis.mass)
+            const impulse = this._v0.set(0, 1, 0).multiplyScalar(this.flip.force * this.chassis.mass)
             this.chassis.physical.body.applyImpulse(impulse)
 
             // Upside down
             if(upwarddAbsolute > sidewardAbsolute && upwarddAbsolute > forwardAbsolute)
             {
                 const torqueX = 0.8 * this.chassis.mass
-                const torque = new THREE.Vector3(torqueX, 0, 0)
+                const torque = this._v1.set(torqueX, 0, 0)
                 torque.applyQuaternion(this.chassis.physical.body.rotation())
                 this.chassis.physical.body.applyTorqueImpulse(torque)
             }
@@ -447,7 +464,7 @@ export class PhysicsVehicle
             {
                 const torqueX = sidewardDot * 0.4 * this.chassis.mass
                 const torqueZ = - forwardDot * 0.8 * this.chassis.mass
-                const torque = new THREE.Vector3(torqueX, 0, torqueZ)
+                const torque = this._v1.set(torqueX, 0, torqueZ)
                 torque.applyQuaternion(this.chassis.physical.body.rotation())
                 this.chassis.physical.body.applyTorqueImpulse(torque)
             }
@@ -461,9 +478,9 @@ export class PhysicsVehicle
 
     moveTo(position, rotation = 0)
     {
-        const quaternion = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotation)
+        this._q0.setFromAxisAngle(this._upVec, rotation)
         this.chassis.physical.body.setTranslation(position)
-        this.chassis.physical.body.setRotation(quaternion)
+        this.chassis.physical.body.setRotation(this._q0)
         this.chassis.physical.body.setLinvel({ x: 0, y: 0, z: 0 })
         this.chassis.physical.body.setAngvel({ x: 0, y: 0, z: 0 })
 
@@ -472,6 +489,9 @@ export class PhysicsVehicle
 
     updatePrePhysics()
     {
+        if(!isSimulationActiveState(this.game.state))
+            return
+
         const dt = Math.min(this.game.ticker.deltaScaled || 0.016, 0.05)
 
         // Nitro consumption & regeneration
@@ -496,10 +516,10 @@ export class PhysicsVehicle
             brake = this.idleBrake
     
         if(
-            this.speed > 0.5 &&
+            this.xzSpeed > 0.5 &&
             (
-                (this.game.player.accelerating > 0 && !this.goingForward) ||
-                (this.game.player.accelerating < 0 && this.goingForward)
+                (this.game.player.accelerating > 0 && this.forwardSpeed < -0.5) ||
+                (this.game.player.accelerating < 0 && this.forwardSpeed > 0.5)
             )
         )
         {
@@ -534,6 +554,8 @@ export class PhysicsVehicle
             steering: this.currentSteer,
             isGrounded: this.wheels.inContactCount >= 2,
             angularVelY: angVel.y,
+            wasDrifting: this._wasDrifting,
+            lowSlipTimer: this._lowSlipTimer,
             dt
         })
         this.frontSlipFactor = drift.frontGripFactor
@@ -541,9 +563,15 @@ export class PhysicsVehicle
         this.driftIntensity = drift.driftIntensity
         this.driftAngleDeg = drift.driftAngleDeg
         this.isDrifting = drift.isDrifting
+        this._lowSlipTimer = drift.nextLowSlipTimer
 
-        if(drift.nitroGain > 0)
-            this.nitro = Math.min(100, this.nitro + drift.nitroGain)
+        if(drift.isDrifting && !this._wasDrifting && (this.xzSpeed || 0) > 8)
+            this.game.view?.roll?.kick?.(0.32)
+
+        this._wasDrifting = drift.isDrifting
+
+        if(drift.nitroGain > 0 || drift.completedNitroBurst > 0)
+            this.nitro = Math.min(100, this.nitro + drift.nitroGain + drift.completedNitroBurst)
 
         // Apply subtle yaw rotation & anti-spinout clamp while drifting
         if(drift.yawTorqueImpulse !== 0)
@@ -596,18 +624,27 @@ export class PhysicsVehicle
             }
         }
 
-        // Update controller
-        const delta = this.game.quality.level === 1 ? 1/60 : Math.min(1/60, this.game.ticker.deltaAverage)
-        this.controller.updateVehicle(delta)
+        // Note: controller.updateVehicle(dt) is invoked per fixed substep inside Physics.update()
+    }
+
+    stepController(stepDt)
+    {
+        if(!isSimulationActiveState(this.game.state) || !this.controller)
+            return
+        if(stepDt > 0)
+            this.controller.updateVehicle(stepDt)
     }
 
     updatePostPhysics()
     {
+        if(!isSimulationActiveState(this.game.state))
+            return
+
         // Various measures
-        const newPosition = new THREE.Vector3().copy(this.chassis.physical.body.translation())
-        this.velocity = newPosition.clone().sub(this.position)
-        this.direction = this.velocity.clone().normalize()
-        this.position.copy(newPosition)
+        this._v0.copy(this.chassis.physical.body.translation())
+        this.velocity.subVectors(this._v0, this.position)
+        this.direction.copy(this.velocity).normalize()
+        this.position.copy(this._v0)
         this.quaternion.copy(this.chassis.physical.body.rotation())
         this.sideward.set(0, 0, 1).applyQuaternion(this.quaternion)
         this.upward.set(0, 1, 0).applyQuaternion(this.quaternion)
@@ -620,9 +657,9 @@ export class PhysicsVehicle
         this.goingForward = this.forwardRatio > 0.5
         this.forwardSpeed = this.speed * this.forwardRatio
 
-        this.xRotation = new THREE.Euler().setFromQuaternion(this.quaternion, 'XYZ').x
-        this.yRotation = new THREE.Euler().setFromQuaternion(this.quaternion, 'YXZ').y
-        this.zRotation = new THREE.Euler().setFromQuaternion(this.quaternion, 'ZYX').z
+        this.xRotation = this._e0.setFromQuaternion(this.quaternion, 'XYZ').x
+        this.yRotation = this._e0.setFromQuaternion(this.quaternion, 'YXZ').y
+        this.zRotation = this._e0.setFromQuaternion(this.quaternion, 'ZYX').z
 
         if(Math.abs(this.game.player.accelerating) > 0.5)
             this.stuck.accumulate(this.velocity.length(), this.game.ticker.deltaScaled)

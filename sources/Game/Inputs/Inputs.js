@@ -353,6 +353,9 @@ export class Inputs
 
     update()
     {
+        if(this.game.portfolioUI?.isReaderMode || this.game.gameHUD?.isPauseOpen || this.game.fatalError)
+            return
+
         this.pointer.update()
         this.gamepad.update()
         this.nipple.update()

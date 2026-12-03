@@ -11,6 +11,7 @@ import {
 } from '../services/portfolioRules.js'
 import { AdminApp } from '../services/adminApp.js'
 import { onAuthChange, getIdToken } from '../services/firebaseClient.js'
+import { GameState } from './GameState.js'
 
 const DISCOVERY_STORAGE_KEY = 'sanjaya_portfolio_discovery_v1'
 const THEME_STORAGE_KEY = 'sanjaya_reader_theme_v1'
@@ -719,8 +720,45 @@ export class PortfolioUI
         this.isWebGLFallbackOverride = true
         this.isReaderMode = true
         document.documentElement.classList.add('is-portfolio-reader', 'is-webgl-fallback')
+        document.documentElement.classList.remove('is-game-mode')
+        document.documentElement.dataset.gameState = GameState.ERROR
+        this.game?.setClassicMode?.(true)
         this.renderAccessibleReader()
         this.updateClassicNavActive(this.currentRoute.section || 'home')
+    }
+
+    showEngineErrorFallback(reason = 'Unable to start the 3D WebGL/WebGPU experience.')
+    {
+        this.enableFallbackMode()
+        if(!this.readerContainer)
+            return
+
+        let banner = this.readerContainer.querySelector('.js-engine-error-banner')
+        if(!banner)
+        {
+            banner = document.createElement('div')
+            banner.className = 'engine-error-banner js-engine-error-banner'
+            banner.setAttribute('role', 'alert')
+            banner.innerHTML = /* html */`
+                <div class="engine-error-copy">
+                    <strong>3D Mode Unavailable — Classic Portfolio Active</strong>
+                    <p>${escapeHtml(reason)} Full portfolio content, projects, and contact remain available below.</p>
+                </div>
+                <div class="engine-error-actions">
+                    <button type="button" class="portfolio-chip-btn js-engine-retry-btn">Retry 3D World</button>
+                </div>
+            `
+            this.readerContainer.prepend(banner)
+            const retryBtn = banner.querySelector('.js-engine-retry-btn')
+            if(retryBtn)
+            {
+                retryBtn.addEventListener('click', () =>
+                {
+                    if(typeof window !== 'undefined')
+                        window.location.reload()
+                })
+            }
+        }
     }
 
     setMobileNavOpen(isOpen)
@@ -765,6 +803,7 @@ export class PortfolioUI
                 this.game.menu.close()
             if(this.game?.modals?.state === 1 || this.game?.modals?.state === 2)
                 this.game.modals.close()
+            this.game?.setClassicMode?.(true)
             if(!options.skipRender)
                 this.renderAccessibleReader()
             this.updateClassicNavActive(this.currentRoute.section || 'home')
@@ -777,6 +816,7 @@ export class PortfolioUI
             this.currentRoute = { type: 'home', section: 'home', slug: null }
             this.updateClassicNavActive(null)
             this.syncSeoMeta()
+            this.game?.setClassicMode?.(false)
             if(!this.game && typeof this.onEnter3DWorld === 'function')
                 void this.onEnter3DWorld()
         }
@@ -1068,6 +1108,7 @@ export class PortfolioUI
         this.isCommandPaletteOpen = true
         this.commandQuery = ''
         this.commandActiveIndex = 0
+        this.game?.syncState?.()
         this.renderCommandPaletteModal()
     }
 
@@ -1079,6 +1120,7 @@ export class PortfolioUI
             host.innerHTML = ''
         this.commandReturnFocus?.focus?.()
         this.commandReturnFocus = null
+        this.game?.syncState?.()
     }
 
     renderCommandPaletteModal()

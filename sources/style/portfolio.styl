@@ -3429,4 +3429,37 @@ html.is-portfolio-reader.is-reader-light
         color #000000 !important
         padding 0 !important
 
+html.is-game-mode:not(.is-portfolio-reader) .portfolio-reader
+    animation-play-state paused !important
+    transition none !important
+
+html.is-game-mode:not(.is-portfolio-reader) .portfolio-reader *
+    animation-play-state paused !important
+    transition none !important
+
+.engine-error-banner
+    display flex
+    flex-wrap wrap
+    align-items center
+    justify-content space-between
+    gap 14px
+    margin 0 auto 24px
+    max-width 1120px
+    padding 14px 18px
+    border-radius 12px
+    background rgba(230, 84, 72, 0.14)
+    border 1px solid rgba(230, 84, 72, 0.45)
+    color #FFF9F0
+
+    .engine-error-copy strong
+        display block
+        font-size 0.96rem
+        margin-bottom 2px
+        color #FFF9F0
+
+    .engine-error-copy p
+        margin 0
+        font-size 0.84rem
+        color rgba(255, 249, 240, 0.86)
+
 

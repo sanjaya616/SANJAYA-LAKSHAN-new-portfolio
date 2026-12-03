@@ -10,13 +10,19 @@ export class Ticker
         this.game = Game.getInstance()
 
         this.elapsed = 0
+        this._lastTimestampSeconds = null
         this.delta = 1 / 60
         this.maxDelta = 1 / 30
         this.scale = 2
         this.deltaScaled = this.delta * this.scale
         this.elapsedScaled = 0
         this.waits = []
-        this.lastDeltas = []
+        this.lastDeltas = new Float64Array(30)
+        this._lastDeltaCount = 0
+        this._lastDeltaCursor = 0
+        this._lastDeltaSum = 0
+        this.deltaAverage = 1 / 60
+        this.frameTimeMs = 16.67
 
         this.elapsedUniform = uniform(this.elapsed)
         this.deltaUniform = uniform(this.delta)
@@ -26,23 +32,48 @@ export class Ticker
         this.events = new Events()
     }
 
+    resetDeltaBaseline()
+    {
+        this._lastTimestampSeconds = null
+        this.delta = 1 / 60
+        this.deltaScaled = this.delta * this.scale
+    }
+
     update(elapsed)
     {
-        const elapsedSeconds = elapsed / 1000
-        this.delta = Math.min(elapsedSeconds - this.elapsed, this.maxDelta)
-        this.elapsed = elapsedSeconds
+        const timestampSeconds = elapsed / 1000
+        if(this._lastTimestampSeconds === null)
+        {
+            this._lastTimestampSeconds = timestampSeconds
+            this.delta = 1 / 60
+        }
+        else
+        {
+            const rawDelta = timestampSeconds - this._lastTimestampSeconds
+            this._lastTimestampSeconds = timestampSeconds
+            this.frameTimeMs = Math.max(0.1, rawDelta * 1000)
+            this.delta = Math.min(Math.max(rawDelta, 0.0005), this.maxDelta)
+        }
+
+        this.elapsed += this.delta
         this.deltaScaled = this.delta * this.scale
         this.elapsedScaled += this.deltaScaled
 
-        this.lastDeltas.unshift(this.delta)
-        const arrayLength = this.lastDeltas.length
-        const count = 30
-        if(arrayLength > count)
+        // Rolling 30-frame delta average with zero allocations
+        if(this._lastDeltaCount < 30)
         {
-            this.lastDeltas.splice(count, arrayLength - count)
+            this.lastDeltas[this._lastDeltaCursor] = this.delta
+            this._lastDeltaSum += this.delta
+            this._lastDeltaCount++
         }
-        this.deltaAverage = this.lastDeltas.reduce((total, value) => total + value) / arrayLength
-
+        else
+        {
+            this._lastDeltaSum -= this.lastDeltas[this._lastDeltaCursor]
+            this.lastDeltas[this._lastDeltaCursor] = this.delta
+            this._lastDeltaSum += this.delta
+        }
+        this._lastDeltaCursor = (this._lastDeltaCursor + 1) % 30
+        this.deltaAverage = this._lastDeltaSum / Math.max(1, this._lastDeltaCount)
 
         this.elapsedUniform.value = this.elapsed
         this.deltaUniform.value = this.delta
@@ -54,7 +85,7 @@ export class Ticker
             const wait = this.waits[i]
             wait[0]--
 
-            if(wait[0] === 0)
+            if(wait[0] <= 0)
             {
                 wait[1]()
                 this.waits.splice(i, 1)
@@ -67,6 +98,6 @@ export class Ticker
 
     wait(frames, callback)
     {
-        this.waits.push([ frames, callback ])
+        this.waits.push([ Math.max(1, Math.round(frames)), callback ])
     }
 }

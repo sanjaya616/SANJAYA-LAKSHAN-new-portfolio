@@ -74,6 +74,7 @@ export class Modals
                 this.element.classList.remove('is-displayed')
             }
         }
+        this.game.syncState?.()
     }
 
     setItems()

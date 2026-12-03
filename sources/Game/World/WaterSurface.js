@@ -333,32 +333,21 @@ export class WaterSurface
             {
                 material.outputNode = blurredOutput
             }
-            else if(level === 1)
+            else
             {
                 material.outputNode = baseOutput
             }
+
+            if(this.mesh)
+                this.mesh.castShadow = level !== 1
             
             material.needsUpdate = true
         }
         qualityChange(this.game.quality.level)
+        if(this._qualityCallback)
+            this.game.quality.events.off('change', this._qualityCallback)
+        this._qualityCallback = qualityChange
         this.game.quality.events.on('change', qualityChange)
-
-
-        // const baseOutput = material.outputNode
-        // material.outputNode = Fn(() =>
-        // {
-        //     const blurOutput = this.blurOutputNode()
-        //     const surfaceAlpha = baseOutput.a
-        //     const surfaceOutput = vec4(baseOutput.rgb, 1)
-
-        //     const finalOuput = select(
-        //         surfaceAlpha.lessThan(0.5),
-        //         blurOutput,
-        //         surfaceOutput
-        //     )
-
-        //     return finalOuput
-        // })()
         
         material.maskShadowNode = this.detailsMask().greaterThan(0.5)
 
@@ -385,7 +374,7 @@ export class WaterSurface
         this.mesh.scale.setScalar(halfExtent * 2)
 
         this.mesh.position.y = this.game.water.surfaceElevation
-        this.mesh.castShadow = true
+        this.mesh.castShadow = (this.game.quality?.level ?? 0) !== 1
         this.mesh.receiveShadow = true
         // this.mesh.renderOrder = -1
         this.game.scene.children.unshift(this.mesh)

@@ -1,4 +1,5 @@
 import { Game } from './Game.js'
+import { isSimulationActiveState } from './GameState.js'
 
 let i = 0
 export class Objects
@@ -7,6 +8,7 @@ export class Objects
     {
         this.game = Game.getInstance()
         this.list = new Map()
+        this.dynamicList = []
         this.key = 0
         this.roundedViewPosition = { x: 0, z: 0 }
         this.tempPosition = { x: 0, y: 0, z: 0 }
@@ -99,6 +101,8 @@ export class Objects
          */
         this.key++
         this.list.set(this.key, object)
+        if(!object.physical || object.physical.type !== 'fixed')
+            this.dynamicList.push(object)
 
         // If sleeping, not enabled or fixed apply transform directly
         if(object.visual && object.physical)
@@ -305,20 +309,23 @@ export class Objects
 
     update()
     {
-        const roundedViewPosition = {
-            x: Math.round(this.game.view.focusPoint.position.x),
-            z: Math.round(this.game.view.focusPoint.position.z)
-        }
+        if(!isSimulationActiveState(this.game.state))
+            return
+
+        const rvx = Math.round(this.game.view.focusPoint.position.x)
+        const rvz = Math.round(this.game.view.focusPoint.position.z)
         let objectsNeedDistanceTest = false
 
-        if(roundedViewPosition.x !== this.roundedViewPosition.x || roundedViewPosition.z !== this.roundedViewPosition.z)
+        if(rvx !== this.roundedViewPosition.x || rvz !== this.roundedViewPosition.z)
         {
             objectsNeedDistanceTest = true
-            this.roundedViewPosition.x = roundedViewPosition.x
-            this.roundedViewPosition.z = roundedViewPosition.z
+            this.roundedViewPosition.x = rvx
+            this.roundedViewPosition.z = rvz
         }
-        this.list.forEach((_object) =>
+
+        for(let idx = 0; idx < this.dynamicList.length; idx++)
         {
+            const _object = this.dynamicList[idx]
             const position = _object.physical ? _object.physical.body.translation(this.tempPosition) : null
 
             // Apply physical to visual
@@ -339,19 +346,18 @@ export class Objects
                 _object.visual.object3D.quaternion.copy(_object.physical.body.rotation(this.tempRotation))
             }
 
-
             if(_object.physical)
             {
-                // Felt in the floor => reset
+                // Fell under the floor => reset
                 if(position.y < this.game.water.depthElevation)
                 {
                     this.resetObject(_object)
                 }
 
-                // Far from view => Reset
+                // Far from view => sleep
                 if(objectsNeedDistanceTest)
                 {
-                    const distanceToView = Math.hypot(this.roundedViewPosition.x - position.x, this.roundedViewPosition.z - position.z)
+                    const distanceToView = Math.hypot(rvx - position.x, rvz - position.z)
                 
                     if(_object.physical.body.isEnabled() && !_object.physical.body.isSleeping() && distanceToView > this.game.view.optimalArea.radius)
                     {
@@ -359,6 +365,6 @@ export class Objects
                     }
                 }
             }
-        })
+        }
     }
 }

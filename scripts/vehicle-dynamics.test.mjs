@@ -203,3 +203,85 @@ test('computeCameraFov scales with speed and boost across camera modes', () =>
     assert.ok(boostChase > baseChase + 3)
     assert.ok(baseFp > baseChase + 20)
 })
+
+test('computeDriftDynamics sustains hysteresis above exitAngleDeg and awards completionNitroBurst on clean exit', () =>
+{
+    // Above exitAngleDeg (8 deg) -> stays drifting even without handbrake
+    const held = computeDriftDynamics({
+        handbrake: 0,
+        currentSlipFactor: 0.55,
+        xzSpeed: 12,
+        sideSpeed: 2.6, // atan2(2.6, 12) = 12.2 deg >= 8 deg
+        wasDrifting: true,
+        lowSlipTimer: 0,
+        dt: 0.05
+    })
+    assert.equal(held.isDrifting, true)
+    assert.equal(held.completedNitroBurst, 0)
+
+    // Below exitAngleDeg (8 deg) -> holds briefly then exits cleanly with Nitro burst
+    const holdGrace = computeDriftDynamics({
+        handbrake: 0,
+        currentSlipFactor: 0.92,
+        xzSpeed: 12,
+        sideSpeed: 0.4, // ~1.9 deg < 8 deg
+        wasDrifting: true,
+        lowSlipTimer: 0.1,
+        dt: 0.05
+    })
+    assert.equal(holdGrace.isDrifting, true)
+    assert.ok(holdGrace.nextLowSlipTimer > 0.1)
+
+    const cleanExit = computeDriftDynamics({
+        handbrake: 0,
+        currentSlipFactor: 0.96,
+        xzSpeed: 12,
+        sideSpeed: 0.3,
+        wasDrifting: true,
+        lowSlipTimer: 0.28,
+        dt: 0.05
+    })
+    assert.equal(cleanExit.isDrifting, false)
+    assert.equal(cleanExit.completedNitroBurst, DRIFT_CONFIG.completionNitroBurst)
+})
+
+test('computeChaseCameraPose blends azimuth partially toward velocity direction during active drift', () =>
+{
+    const basePose = computeChaseCameraPose({
+        vehPos: { x: 0, y: 0, z: 0 },
+        vehForward: { x: 1, y: 0, z: 0 },
+        velDir: { x: 1, y: 0, z: 0 },
+        prevAzimuth: Math.atan2(-1, 0),
+        forwardSpeed: 14,
+        speed: 14,
+        driftIntensity: 0.85,
+        dt: 0.5
+    })
+    const slidePose = computeChaseCameraPose({
+        vehPos: { x: 0, y: 0, z: 0 },
+        vehForward: { x: 1, y: 0, z: 0 },
+        velDir: { x: 0.707, y: 0, z: 0.707 },
+        prevAzimuth: Math.atan2(-1, 0),
+        forwardSpeed: 14,
+        speed: 14,
+        driftIntensity: 0.85,
+        dt: 0.5
+    })
+    const shift = Math.abs(smallestAngle(basePose.azimuth, slidePose.azimuth))
+    assert.ok(shift > 0.08 && shift < 0.35, `Expected partial drift framing shift, got ${shift}`)
+})
+
+test('computeDriftMetrics supports HUD forward/velocityDir signature cleanly', () =>
+{
+    const hudMetrics = computeDriftMetrics({
+        isDrifting: true,
+        xzSpeed: 16,
+        forward: { x: 1, y: 0, z: 0 },
+        velocityDir: { x: 0.866, y: 0, z: 0.5 },
+        driftDuration: 2.9
+    })
+    assert.ok(Math.abs(hudMetrics.driftAngleDeg - 30) < 0.5)
+    assert.ok(hudMetrics.combo >= 3)
+    assert.ok(hudMetrics.driftScoreRate > 200)
+})
+

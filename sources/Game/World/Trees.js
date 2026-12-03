@@ -87,7 +87,7 @@ export class Trees
         this.game.materials.updateObject(this.modelParts.body)
         this.bodies = new THREE.InstancedMesh(this.modelParts.body.geometry, this.modelParts.body.material, this.references.length)
         this.bodies.instanceMatrix.setUsage(THREE.StaticDrawUsage)
-        this.bodies.castShadow = true
+        this.bodies.castShadow = (this.game.quality?.level ?? 0) !== 1
         this.bodies.receiveShadow = true
         
         let i = 0
@@ -98,6 +98,13 @@ export class Trees
         }
 
         this.game.scene.add(this.bodies)
+
+        this._qualityCallback = (level) =>
+        {
+            if(this.bodies)
+                this.bodies.castShadow = level !== 1
+        }
+        this.game.quality.events.on('change', this._qualityCallback)
     }
 
     setLeaves()
@@ -152,5 +159,13 @@ export class Trees
                 }
             )
         }
+    }
+
+    destroy()
+    {
+        if(this._qualityCallback)
+            this.game.quality?.events?.off('change', this._qualityCallback)
+        this.leaves?.destroy?.()
+        this.bodies?.removeFromParent()
     }
 }

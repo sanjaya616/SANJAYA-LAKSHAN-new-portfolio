@@ -10,7 +10,8 @@ export class RainLines
     {
         this.game = Game.getInstance()
 
-        this.count = Math.pow(2, 11)
+        const level = this.game.quality?.level ?? 0
+        this.count = level === 1 ? 512 : level === 2 ? 1024 : 1536
         this.speed = 0.25
         this.achievementAchieved = this.game.achievements.groups.get('weatherRain')?.items[0].achieved
 
@@ -19,16 +20,18 @@ export class RainLines
         this.setMesh()
 
         // Tick
-        this.game.ticker.events.on('tick', () =>
+        this._tickCallback = () =>
         {
             this.update()
-        }, 10)
+        }
+        this.game.ticker.events.on('tick', this._tickCallback, 10)
 
         // Resize
-        this.game.viewport.events.on('throttleChange', () =>
+        this._resizeCallback = () =>
         {
             this.size.value = this.game.view.optimalArea.radius * 2
-        }, 2)
+        }
+        this.game.viewport.events.on('throttleChange', this._resizeCallback, 2)
 
         // Debug
         if(this.game.debug.active)
@@ -247,12 +250,23 @@ export class RainLines
         
         // if(!this.mesh.visible)
         //     return
+    }
 
-        // const optimalAreaPosition = this.game.view.optimalArea.position
-        // const cameraPosition = this.game.view.defaultCamera.position
-        // const focusPoint = optimalAreaPosition.clone().lerp(cameraPosition, 0.5)
-        // this.focusPoint.value.set(focusPoint.x, focusPoint.z)
+    getActiveParticleCount()
+    {
+        if(!this.mesh?.visible)
+            return 0
+        return Math.round(this.count * (this.visibleRatio?.value || 0))
+    }
 
-        // this.game.rendering.renderer.computeAsync(this.updateCompute)
+    destroy()
+    {
+        if(this._tickCallback)
+            this.game.ticker?.events?.off('tick', this._tickCallback)
+        if(this._resizeCallback)
+            this.game.viewport?.events?.off('throttleChange', this._resizeCallback)
+        this.mesh?.removeFromParent()
+        this.geometry?.dispose?.()
+        this.material?.dispose?.()
     }
 }

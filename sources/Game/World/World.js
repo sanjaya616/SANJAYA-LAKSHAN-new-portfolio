@@ -85,6 +85,21 @@ export class World
         }
     }
 
+    destroy()
+    {
+        this.visualVehicle?.destroy?.()
+        this.grass?.destroy?.()
+        this.windLines?.destroy?.()
+        this.confetti?.destroy?.()
+        this.leaves?.destroy?.()
+        this.rain?.destroy?.()
+        this.snow?.destroy?.()
+        this.birchTrees?.destroy?.()
+        this.oakTrees?.destroy?.()
+        this.cherryTrees?.destroy?.()
+        this.intro?.destroy?.()
+    }
+
     setPhysicalFloor()
     {
         this.game.objects.add(
@@ -146,7 +161,6 @@ export class World
 
     setTestMesh()
     {
-        console.log(this.game.rendering.renderer.library)
         const testMesh = new THREE.Mesh(
             new THREE.SphereGeometry(1, 32, 32),
             new THREE.MeshBasicMaterial()

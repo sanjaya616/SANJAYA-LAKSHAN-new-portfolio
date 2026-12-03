@@ -42,6 +42,7 @@ export class Trails
         this.fresnelOffset = uniform(0.25)
         this.decay = 0.2
         this.items = []
+        this._tempDelta = new THREE.Vector3()
 
         this.setGeometry()
         
@@ -146,8 +147,7 @@ export class Trails
             const data = item.dataTexture.source.data.data
 
             // Throttle by distance
-            const positionDelta = item.lastPosition.clone().sub(item.position)
-            const distance = positionDelta.length()
+            const distance = this._tempDelta.subVectors(item.lastPosition, item.position).length()
             
             if(distance > this.distanceThrottle)
             {
@@ -180,5 +180,17 @@ export class Trails
 
             item.dataTexture.needsUpdate = true
         }
+    }
+
+    destroy()
+    {
+        for(const item of this.items)
+        {
+            item.mesh?.removeFromParent()
+            item.mesh?.material?.dispose?.()
+            item.dataTexture?.dispose?.()
+        }
+        this.items = []
+        this.geometry?.dispose?.()
     }
 }

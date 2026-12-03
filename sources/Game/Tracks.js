@@ -123,6 +123,7 @@ export class Track
 
         this.distanceThrottle = 0.2
         this.lastPosition = new THREE.Vector3(Infinity, Infinity, Infinity)
+        this._tempDelta = new THREE.Vector3()
         
         this.setDataTexture()
         this.setTrail()
@@ -222,6 +223,9 @@ export class Track
 
     update(_position, _touching, intensity = 1)
     {
+        if(!_position)
+            return
+
         const data = this.dataTexture.source.data.data
         const clampedIntensity = Math.min(Math.max(intensity, 0.5), 2.2)
         this.thicknessUniform.value = this.thickness * (0.85 + 0.35 * clampedIntensity)
@@ -231,8 +235,7 @@ export class Track
         if(lastTimeDelta > this.timeThrottle)
         {
             // Throttle by distance
-            const positionDelta = this.lastPosition.clone().sub(_position)
-            const distance = positionDelta.length()
+            const distance = this._tempDelta.subVectors(this.lastPosition, _position).length()
             
             if(distance > this.distanceThrottle)
             {

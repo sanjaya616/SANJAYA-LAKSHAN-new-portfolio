@@ -34,6 +34,13 @@ export class GameHUD
         this.isHelpOpen = false
         this.isPauseOpen = false
         this.isTelemetryOpen = false
+        this._lastTelemetryAt = 0
+        this._telemetryStats = null
+        this._lastSpeedKmh = -1
+        this._lastNitroPct = -1
+        this._lastDriftCombo = -1
+        this._lastDriftScore = -1
+        this._lastDriftAngle = null
 
         // Drift state
         this.driftSessionScore = 0
@@ -55,6 +62,7 @@ export class GameHUD
         this.badgeMaterials = []
 
         this.bindElements()
+        this.initTelemetryDOM()
         this.setCollectibleBadges()
         this.bindEvents()
         this.syncDayNightUI()
@@ -160,6 +168,64 @@ export class GameHUD
 
         if(this.driftBestEl)
             this.driftBestEl.textContent = String(this.driftBestScore)
+    }
+
+    initTelemetryDOM()
+    {
+        if(!this.telemetryBodyEl)
+            return
+
+        const fields = [
+            [ 'fps', 'FPS' ],
+            [ 'frameMs', 'Frame Time' ],
+            [ 'drawCalls', 'Draw Calls' ],
+            [ 'triangles', 'Triangles' ],
+            [ 'geometries', 'Geometries' ],
+            [ 'textures', 'Textures' ],
+            [ 'heap', 'JS Heap' ],
+            [ 'physicsMs', 'Physics Step' ],
+            [ 'bodies', 'Physics Bodies' ],
+            [ 'particles', 'Active Particles' ],
+            [ 'quality', 'Quality / DPR' ],
+            [ 'state', 'Game State' ],
+            [ 'speed', 'Speed' ],
+            [ 'steer', 'Steer' ],
+            [ 'slip', 'Grip (F / R)' ],
+            [ 'drift', 'Drift / Slip' ],
+            [ 'nitro', 'Nitro' ],
+            [ 'camera', 'Camera' ]
+        ]
+
+        const fragment = document.createDocumentFragment()
+        const statsMap = {}
+        for(const [ key, label ] of fields)
+        {
+            const row = document.createElement('div')
+            const nameSpan = document.createElement('span')
+            nameSpan.textContent = label
+            const valStrong = document.createElement('strong')
+            valStrong.textContent = '--'
+            row.append(nameSpan, valStrong)
+            fragment.appendChild(row)
+            statsMap[key] = valStrong
+        }
+
+        this.telemetryBodyEl.replaceChildren(fragment)
+        this._telemetryStats = statsMap
+    }
+
+    getTotalActiveParticles()
+    {
+        const w = this.game.world
+        if(!w)
+            return 0
+        return (
+            (w.visualVehicle?.getActiveParticleCount?.() || 0)
+            + (w.leaves?.getActiveParticleCount?.() || 0)
+            + (w.rain?.getActiveParticleCount?.() || 0)
+            + (w.windLines?.getActiveParticleCount?.() || 0)
+            + (w.confetti?.getActiveParticleCount?.() || 0)
+        )
     }
 
     setCollectibleBadges()
@@ -308,6 +374,7 @@ export class GameHUD
         this.helpOverlayEl?.classList.toggle('is-visible', next)
         this.helpOverlayEl?.setAttribute('aria-hidden', String(!next))
         this.helpBtn?.setAttribute('aria-expanded', String(next))
+        this.game.syncState?.()
     }
 
     toggleHelp()
@@ -333,6 +400,7 @@ export class GameHUD
         this.pauseOverlayEl?.classList.toggle('is-visible', next)
         this.pauseOverlayEl?.setAttribute('aria-hidden', String(!next))
         this.pauseBtn?.setAttribute('aria-expanded', String(next))
+        this.game.syncState?.()
     }
 
     togglePause()
@@ -343,6 +411,7 @@ export class GameHUD
     toggleTelemetry()
     {
         this.isTelemetryOpen = !this.isTelemetryOpen
+        this._lastTelemetryAt = 0
         this.telemetryEl?.classList.toggle('is-visible', this.isTelemetryOpen)
         this.telemetryEl?.setAttribute('aria-hidden', String(!this.isTelemetryOpen))
     }
@@ -544,12 +613,19 @@ export class GameHUD
         const speedKmh = Math.round((pv.xzSpeed || 0) * 3.6)
         const nitroPct = Math.max(0, Math.min(100, Math.round(pv.nitro ?? 100)))
 
-        if(this.speedEl)
+        if(this.speedEl && speedKmh !== this._lastSpeedKmh)
+        {
+            this._lastSpeedKmh = speedKmh
             this.speedEl.textContent = String(speedKmh)
-        if(this.nitroFillEl)
-            this.nitroFillEl.style.transform = `scaleX(${nitroPct / 100})`
-        if(this.nitroValEl)
-            this.nitroValEl.textContent = `${nitroPct}%`
+        }
+        if(nitroPct !== this._lastNitroPct)
+        {
+            this._lastNitroPct = nitroPct
+            if(this.nitroFillEl)
+                this.nitroFillEl.style.transform = `scaleX(${nitroPct / 100})`
+            if(this.nitroValEl)
+                this.nitroValEl.textContent = `${nitroPct}%`
+        }
 
         // Drift score accumulation & banking
         const activelyDrifting = Boolean(pv.isDrifting && speedKmh >= 14)
@@ -559,6 +635,9 @@ export class GameHUD
             this.driftIdleTimer = 0
             const metrics = computeDriftMetrics({
                 isDrifting: true,
+                sideSpeed: pv.sideSpeed || 0,
+                forwardSpeed: pv.forwardSpeed || 0,
+                driftIntensity: pv.driftIntensity || 0,
                 xzSpeed: pv.xzSpeed || 0,
                 forward: pv.forward,
                 velocityDir: pv.direction,
@@ -569,12 +648,22 @@ export class GameHUD
 
             if(this.driftCardEl)
                 this.driftCardEl.classList.add('is-active')
-            if(this.driftComboEl)
+            if(this.driftComboEl && this.driftCombo !== this._lastDriftCombo)
+            {
+                this._lastDriftCombo = this.driftCombo
                 this.driftComboEl.textContent = `DRIFT x${this.driftCombo}`
-            if(this.driftScoreEl)
+            }
+            if(this.driftScoreEl && this.driftSessionScore !== this._lastDriftScore)
+            {
+                this._lastDriftScore = this.driftSessionScore
                 this.driftScoreEl.textContent = `+${this.driftSessionScore}`
-            if(this.driftAngleEl)
-                this.driftAngleEl.textContent = `${Math.round(metrics.driftAngleDeg)} deg`
+            }
+            const angleRounded = Math.round(Math.abs(metrics.driftAngleDeg))
+            if(this.driftAngleEl && angleRounded !== this._lastDriftAngle)
+            {
+                this._lastDriftAngle = angleRounded
+                this.driftAngleEl.textContent = `${angleRounded} deg`
+            }
         }
         else
         {
@@ -624,22 +713,45 @@ export class GameHUD
             }
         }
 
-        // F3 Telemetry Overlay
-        if(this.isTelemetryOpen && this.telemetryBodyEl)
+        // F3 Telemetry Overlay (throttled ~10 Hz, zero per-frame innerHTML allocations)
+        if(this.isTelemetryOpen && this._telemetryStats)
         {
-            const fps = Math.round(1 / Math.max(0.001, this.game.ticker.deltaAverage || 0.016))
-            const modeLabel = this.game.view?.mode === View.MODE_FIRST_PERSON ? 'FIRST PERSON' : 'CHASE'
-            this.telemetryBodyEl.innerHTML = /* html */`
-                <div><span>FPS</span><strong>${fps}</strong></div>
-                <div><span>Speed</span><strong>${speedKmh} km/h (${(pv.xzSpeed || 0).toFixed(1)} m/s)</strong></div>
-                <div><span>Steer</span><strong>${(pv.currentSteer || 0).toFixed(2)} rad</strong></div>
-                <div><span>Slip (F/R)</span><strong>${(pv.frontSlipFactor ?? 1).toFixed(2)} / ${(pv.driftSlipFactor ?? 1).toFixed(2)}</strong></div>
-                <div><span>Drift</span><strong>${Math.round(pv.driftAngleDeg || 0)} deg (${pv.isDrifting ? `x${this.driftCombo}` : 'idle'})</strong></div>
-                <div><span>Nitro</span><strong>${nitroPct}%</strong></div>
-                <div><span>Camera</span><strong>${modeLabel}</strong></div>
-                <div><span>Pos</span><strong>${pv.position.x.toFixed(1)}, ${pv.position.y.toFixed(1)}, ${pv.position.z.toFixed(1)}</strong></div>
-                <div><span>Badges</span><strong>${this.collectedBadges.size} / ${TECH_BADGE_SPECS.length}</strong></div>
-            `
+            const nowMs = performance.now()
+            if(nowMs - this._lastTelemetryAt >= 100)
+            {
+                this._lastTelemetryAt = nowMs
+                const s = this._telemetryStats
+                const avgDelta = Math.max(0.001, this.game.ticker.deltaAverage || 0.016)
+                const fps = Math.round(1 / avgDelta)
+                const frameMs = (avgDelta * 1000).toFixed(1)
+                const info = this.game.rendering?.renderer?.info
+                const phys = this.game.physics
+                const memMB = performance?.memory?.usedJSHeapSize
+                    ? `${(performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(1)} MB`
+                    : 'N/A'
+                const modeLabel = this.game.view?.mode === View.MODE_FIRST_PERSON ? 'FIRST PERSON' : 'CHASE'
+                const tier = this.game.quality?.tierName || 'High'
+                const dpr = (this.game.viewport?.pixelRatio || 1).toFixed(2)
+
+                s.fps.textContent = String(fps)
+                s.frameMs.textContent = `${frameMs} ms`
+                s.drawCalls.textContent = String(info?.render?.drawCalls ?? '--')
+                s.triangles.textContent = info?.render?.triangles != null ? info.render.triangles.toLocaleString() : '--'
+                s.geometries.textContent = String(info?.memory?.geometries ?? '--')
+                s.textures.textContent = String(info?.memory?.textures ?? '--')
+                s.heap.textContent = memMB
+                s.physicsMs.textContent = phys ? `${(phys.lastStepMs || 0).toFixed(2)} ms` : '--'
+                s.bodies.textContent = phys ? `${phys.activeBodyCount || 0} / ${phys.totalBodyCount || 0}` : '--'
+                s.particles.textContent = String(this.getTotalActiveParticles())
+                s.quality.textContent = `${tier} (${dpr}x)`
+                s.state.textContent = String(this.game.state || 'Playing')
+                s.speed.textContent = `${speedKmh} km/h (${(pv.xzSpeed || 0).toFixed(1)} m/s)`
+                s.steer.textContent = `${(pv.currentSteer || 0).toFixed(2)} rad`
+                s.slip.textContent = `${(pv.frontSlipFactor ?? 1).toFixed(2)} / ${(pv.driftSlipFactor ?? 1).toFixed(2)}`
+                s.drift.textContent = `${Math.round(pv.driftAngleDeg || 0)} deg (${pv.isDrifting ? `x${this.driftCombo}` : 'idle'})`
+                s.nitro.textContent = `${nitroPct}%`
+                s.camera.textContent = modeLabel
+            }
         }
     }
 

@@ -44,3 +44,19 @@ All notable architectural, 3D driving world, Classic Portfolio Website, Case Stu
 ### Classic Website Editorial Craft & Media Durability
 - Upgraded Classic Portfolio Reader typography (`Pally-Bold` / `Pally-Medium`), obsidian & Daylight palettes, `1060px` responsive menu breakpoint, 2-column hero rhythm, hairline marquee strip, compact featured showcase cards, and clean case study callouts (`PortfolioUI.js`, `portfolio.styl`, `lms-overview.png`).
 - Added PostgreSQL `media_blobs` table (`src/db/schema.ts`) and `/uploads/:filename` automatic hydration and cleanup (`server.ts`) so uploaded media persists durably across container restarts.
+
+---
+
+## [1.3.0] - Performance Optimization, Lifecycle Isolation, GameState & Telemetry Upgrade
+
+### Dual-Mode Lifecycle & Rendering Performance
+- Added explicit `GameState` state machine (`Loading`, `Intro`, `Playing`, `ModalOpen`, `Paused`, `Respawning`, `Error`) in `GameState.js` / `Game.js` with fatal WebGL/asset/physics fallback banners (`PortfolioUI.js`, `index.js`) and `window.blur` / `visibilitychange` / form focus input guards.
+- Enforced complete Classic <-> 3D runtime isolation (`Game.setClassicMode`, `Rendering.setPaused`, `Audio.setLifecyclePaused`, `.is-portfolio-reader` CSS animation pausing) reducing background render & physics ticks in Classic mode to `0`, and verified `10x` repeated mode switches with zero leaked geometries or heap growth.
+- Implemented 3-tier rendering quality (`LOW=1`, `MEDIUM=2`, `HIGH=0` in `Quality.js`, `Rendering.js`, `Ligthing.js`) with DPR capped `<= 1.5` and one-way adaptive downgrade locking that never auto-upgrades once lowered.
+- Replaced per-frame allocations in `PhysicsVehicle`, `View`, `Tracks`, `Trails`, `Ticker`, `Audio`, and `Objects` with reusable scratch math objects, static-body filtering (`Objects.activeItems`), `InstancedMesh` drift smoke (`VisualVehicle.js`), and distance-culled grass/foliage/weather effects.
+
+### Physics Synchronization, Camera System, Drift & `F3` Telemetry
+- Fixed multi-substep Rapier synchronization (`PhysicsVehicle.stepController` invoked per fixed substep inside `Physics.update`), separated horizontal `xzSpeed` from vertical velocity in reverse braking, and guarded null wheel contact points in `Track.update`.
+- Tuned drift entry/exit hysteresis (`15°` entry, `8°` / `0.3s` exit), completion Nitro burst (`+10`), velocity-blended chase azimuth, wall-collision chase ray pullback, and speed/boost FOV dynamics across Chase & First Person views.
+- Added static-DOM `F3` telemetry HUD (`GameHUD.js`, `hud.styl`) updating at `~10 Hz` with FPS, Frame Time, Draw Calls, Triangles, Geometries, Textures, JS Heap, Physics Step ms, Active/Total Bodies, Active Particles, Quality/DPR, GameState, Speed, Steer, Grip F/R, Drift/Slip, Nitro, and Camera Mode.
+

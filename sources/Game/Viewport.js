@@ -1,15 +1,33 @@
 import { Events } from './Events.js'
+import { Game } from './Game.js'
 
 export class Viewport
 {
     constructor(domElement)
     {
         this.domElement = domElement
+        this.game = Game.getInstance()
 
         this.events = new Events()
         
         this.measure()
         this.setResize()
+
+        this._onQualityChange = () =>
+        {
+            if(this.measure())
+                this.events.trigger('change')
+        }
+        this.game?.quality?.events?.on('change', this._onQualityChange)
+    }
+
+    computeEffectivePixelRatio()
+    {
+        const qualityMax = this.game?.quality?.getMaxDpr?.() ?? 1.5
+        const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || this.width <= 768
+        const deviceCap = isMobile ? Math.min(1.5, qualityMax) : qualityMax
+        const baseDpr = Math.min(this.pixelRatioPure, deviceCap)
+        return Math.max(0.85, Math.min(deviceCap, baseDpr * this.dynamicScale))
     }
 
     measure()
@@ -20,12 +38,14 @@ export class Viewport
         this.height = bounding.height || window.innerHeight
         this.ratio = this.height > 0 ? this.width / this.height : 1
 
-        const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || this.width <= 768
         this.pixelRatioPure = window.devicePixelRatio || 1
-        this.pixelRatioMax = isMobile ? 1.5 : 2
+        this.pixelRatioMax = this.game?.quality?.getMaxDpr?.() ?? 1.5
         if(typeof this.dynamicScale !== 'number')
             this.dynamicScale = 1
-        this.pixelRatio = Math.max(0.85, Math.min(this.pixelRatioPure, this.pixelRatioMax) * this.dynamicScale)
+        const nextDpr = this.computeEffectivePixelRatio()
+        const changed = nextDpr !== this.pixelRatio
+        this.pixelRatio = nextDpr
+        return changed
     }
 
     setDynamicScale(scale = 1)
@@ -35,7 +55,7 @@ export class Viewport
             return false
 
         this.dynamicScale = clamped
-        this.pixelRatio = Math.max(0.85, Math.min(this.pixelRatioPure, this.pixelRatioMax) * this.dynamicScale)
+        this.pixelRatio = this.computeEffectivePixelRatio()
         this.events.trigger('change')
         return true
     }
@@ -72,5 +92,7 @@ export class Viewport
         }
         if(this._onResize)
             window.removeEventListener('resize', this._onResize)
+        if(this._onQualityChange)
+            this.game?.quality?.events?.off('change', this._onQualityChange)
     }
 }

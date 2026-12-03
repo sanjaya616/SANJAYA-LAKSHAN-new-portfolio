@@ -13,9 +13,8 @@ export class Snow
         this.achievementAchieved = this.game.achievements.groups.get('weatherSnow')?.items[0].achieved
         this.size = this.game.view.optimalArea.radius * 2
         this.halfSize = this.size * 0.5
-        this.subdivisions = 256
-        // this.size = 10
-        // this.subdivisions = 3
+        const level = this.game.quality?.level ?? 0
+        this.subdivisions = level === 1 ? 96 : level === 2 ? 144 : 192
         
         this.subdivisionSize = this.size / this.subdivisions
 
@@ -34,10 +33,11 @@ export class Snow
         this.setMaterial()
         this.setMesh()
 
-        this.game.ticker.events.on('tick', () =>
+        this._tickCallback = () =>
         {
             this.update()
-        }, 10)
+        }
+        this.game.ticker.events.on('tick', this._tickCallback, 10)
     }
 
     setNodes()
@@ -472,5 +472,17 @@ export class Snow
         {
             this.mesh.visible = false
         }
+    }
+
+    destroy()
+    {
+        if(this._tickCallback)
+            this.game.ticker?.events?.off('tick', this._tickCallback)
+        this.mesh?.removeFromParent()
+        this.geometry?.dispose?.()
+        this.material?.dispose?.()
+        this.snowElevation?.renderTarget?.dispose?.()
+        this.snowElevation?.quadMesh?.material?.dispose?.()
+        this.snowElevation?.quadMesh?.dispose?.()
     }
 }

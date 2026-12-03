@@ -14,6 +14,7 @@ export class Audio
         this.initiated = false
         this.groups = new Map()
         this.events = new Events()
+        this._tempPos = new THREE.Vector3()
 
         this.setMute()
 
@@ -134,13 +135,16 @@ export class Audio
 
             if(item.howl.state() === 'loaded' && !item.howl._playLock)
             {
-                const nextRate = clamp(item.rate * (this.globalRate ?? 1), 0.5, 4)
-                const muted = item.volume < 0.01
+                const rawRate = Number.isFinite(item.rate) ? item.rate : 1
+                const safeGlobal = Number.isFinite(this.globalRate) ? this.globalRate : 1
+                const safeVol = Number.isFinite(item.volume) ? clamp(item.volume, 0, 1) : 0
+                const nextRate = clamp(rawRate * safeGlobal, 0.5, 4)
+                const muted = safeVol < 0.01
                 item.howl.rate(nextRate)
-                item.howl.volume(item.volume)
+                item.howl.volume(safeVol)
                 item.howl.mute(muted)
                 item._lastRate = nextRate
-                item._lastVolume = item.volume
+                item._lastVolume = safeVol
                 item._lastMuted = muted
             }
             else
@@ -691,10 +695,11 @@ export class Audio
             if(!this.mute.active)
                 return
             
-            Howler.mute(false)
             this.mute.active = false
             localStorage.setItem('soundToggle', '0')
             document.documentElement.classList.remove('is-audio-muted')
+            if(!this.lifecyclePaused)
+                Howler.mute(false)
             this.events.trigger('muteChange', [ false ])
         }
 
@@ -719,22 +724,56 @@ export class Audio
             Howler.mute(true)
 
             if(this.playlist?.current)
+            {
+                this._playlistWasPlaying = Boolean(this.playlist.current.sound.playing())
                 this.playlist.current.sound.pause()
+            }
         }
         window.addEventListener('blur', this._onBlur)
 
         this._onFocus = () =>
         {
-            if(!this.mute.active)
+            const blockedByLifecycle = Boolean(
+                this.lifecyclePaused
+                || this.game.destroyed
+                || this.game.portfolioUI?.isReaderMode
+                || this.game.gameHUD?.isPauseOpen
+            )
+            if(!this.mute.active && !blockedByLifecycle)
             {
                 Howler.mute(false)
 
-                if(this.playlist?.current)
+                if(this.playlist?.current && this._playlistWasPlaying)
                     this.playlist.current.sound.play()
             }
         }
         window.addEventListener('focus', this._onFocus)
 
+    }
+
+    setLifecyclePaused(paused)
+    {
+        const nextPaused = Boolean(paused)
+        if(this.lifecyclePaused === nextPaused)
+            return
+
+        this.lifecyclePaused = nextPaused
+
+        if(nextPaused)
+        {
+            Howler.mute(true)
+            if(this.playlist?.current)
+            {
+                this._playlistWasPlaying = Boolean(this.playlist.current.sound.playing())
+                this.playlist.current.sound.pause()
+            }
+        }
+        else
+        {
+            Howler.mute(Boolean(this.mute.active))
+            if(!this.mute.active && this.playlist?.current && this._playlistWasPlaying)
+                this.playlist.current.sound.play()
+        }
     }
 
     destroy()
@@ -764,6 +803,9 @@ export class Audio
 
     update()
     {
+        if(this.lifecyclePaused || this.game.destroyed)
+            return
+
         this.globalRate = this.game.time.scale / this.game.time.defaultScale
         this.groups.forEach((group) =>
         {
@@ -796,22 +838,27 @@ export class Audio
                         }
                     }
 
-                    const cameraRelativePosition = closestPosition.clone()
-                    cameraRelativePosition.applyMatrix4(this.game.view.camera.matrixWorldInverse)
-                    cameraRelativePosition.normalize()
-                    cameraRelativePosition.z *= 0.1
-
-                    if(item.distanceFade)
+                    if(closestPosition)
                     {
-                        distanceFadeMultiplier = remapClamp(closestDistance, 0, item.distanceFade, 1, 0)
-                    }
+                        const cameraRelativePosition = this._tempPos.copy(closestPosition)
+                        cameraRelativePosition.applyMatrix4(this.game.view.camera.matrixWorldInverse)
+                        cameraRelativePosition.normalize()
+                        cameraRelativePosition.z *= 0.1
 
-                    if(distanceFadeMultiplier > 0)
-                        item.howl.pos(cameraRelativePosition.x, cameraRelativePosition.y, cameraRelativePosition.z)
+                        if(item.distanceFade)
+                        {
+                            distanceFadeMultiplier = remapClamp(closestDistance, 0, item.distanceFade, 1, 0)
+                        }
+
+                        if(distanceFadeMultiplier > 0)
+                            item.howl.pos(cameraRelativePosition.x, cameraRelativePosition.y, cameraRelativePosition.z)
+                    }
                 }
 
                 // Rate (apply global too)
-                const nextRate = clamp(item.rate * this.globalRate, 0.5, 4)
+                const rawRate = Number.isFinite(item.rate) ? item.rate : 1
+                const safeGlobal = Number.isFinite(this.globalRate) ? this.globalRate : 1
+                const nextRate = clamp(rawRate * safeGlobal, 0.5, 4)
                 if(item._lastRate === undefined || Math.abs(nextRate - item._lastRate) > 0.001)
                 {
                     item.howl.rate(nextRate)
@@ -819,7 +866,8 @@ export class Audio
                 }
 
                 // Volume
-                const volume = item.volume * distanceFadeMultiplier
+                const rawVol = Number.isFinite(item.volume) ? item.volume : 0
+                const volume = clamp(rawVol * (Number.isFinite(distanceFadeMultiplier) ? distanceFadeMultiplier : 1), 0, 1)
                 if(item._lastVolume === undefined || Math.abs(volume - item._lastVolume) > 0.001)
                 {
                     item.howl.volume(volume)

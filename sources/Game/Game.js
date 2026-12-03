@@ -51,6 +51,7 @@ import gsap from 'gsap'
 import { Map } from './Map.js'
 import { GameHUD } from './GameHUD.js'
 import { PortfolioUI } from './PortfolioUI.js'
+import { GameState } from './GameState.js'
 
 export class Game
 {
@@ -67,6 +68,8 @@ export class Game
 
         Game.instance = this
         this.destroyed = false
+        this.state = GameState.LOADING
+        this.fatalError = null
         this._externalPortfolioUI = options.portfolioUI || null
         if(typeof window !== 'undefined')
             window.__SANJAYA_GAME_INSTANCE__ = this
@@ -74,9 +77,80 @@ export class Game
         this.readyPromise = this.init()
     }
 
+    setState(nextState)
+    {
+        if(!nextState || this.state === nextState)
+            return this.state
+
+        this.state = nextState
+        if(typeof document !== 'undefined')
+            document.documentElement.dataset.gameState = nextState
+        return this.state
+    }
+
+    syncState()
+    {
+        if(this.fatalError)
+            return this.setState(GameState.ERROR)
+
+        if(this.portfolioUI?.isReaderMode)
+            return this.setState(GameState.PAUSED)
+
+        if(this.gameHUD?.isPauseOpen)
+            return this.setState(GameState.PAUSED)
+
+        if(this.player?.isRespawning)
+            return this.setState(GameState.RESPAWNING)
+
+        if(!this.reveal || this.reveal.step < 0)
+            return this.setState(GameState.LOADING)
+
+        const modalOrMenuOpen = Boolean(
+            this.modals?.state === Modals.OPEN
+            || this.modals?.state === Modals.OPENING
+            || this.menu?.state === Menu.OPEN
+            || this.menu?.state === Menu.OPENING
+            || this.gameHUD?.isHelpOpen
+            || this.portfolioUI?.isCommandPaletteOpen
+        )
+
+        if(modalOrMenuOpen)
+            return this.setState(GameState.MODAL_OPEN)
+
+        if(this.reveal.step < 2)
+            return this.setState(GameState.INTRO)
+
+        return this.setState(GameState.PLAYING)
+    }
+
+    setClassicMode(isReader)
+    {
+        const paused = Boolean(isReader)
+        this.inputs?.releaseAll?.()
+        this.rendering?.setPaused?.(paused)
+        this.audio?.setLifecyclePaused?.(paused)
+        if(typeof document !== 'undefined')
+            document.documentElement.classList.toggle('is-game-mode', !paused)
+        this.syncState()
+    }
+
+    handleFatalError(error, reason = 'Unable to initialize 3D graphics or simulation.')
+    {
+        if(this.fatalError)
+            return
+        this.fatalError = { error, reason }
+        this.inputs?.releaseAll?.()
+        this.rendering?.setPaused?.(true)
+        this.audio?.setLifecyclePaused?.(true)
+        this.setState(GameState.ERROR)
+        document.documentElement.classList.add('is-webgl-fallback')
+        this.portfolioUI?.showEngineErrorFallback?.(reason)
+    }
+
     async init()
     {
         gsap.ticker.lagSmoothing(0)
+        this.setState(GameState.LOADING)
 
         // Setup
         this.domElement = document.querySelector('.game')
@@ -110,10 +184,8 @@ export class Game
         }
         catch(error)
         {
-            console.warn('3D renderer unavailable, activating accessible portfolio reader mode.', error)
             this.isWebGLFallback = true
-            document.documentElement.classList.add('is-webgl-fallback')
-            this.portfolioUI.enableFallbackMode()
+            this.handleFatalError(error, 'WebGL/WebGPU graphics context could not be created.')
             return
         }
 
@@ -126,13 +198,26 @@ export class Game
         const compressedTextureExtension = compressed ? 'ktx' : 'png'
 
         const cb = '?cb=1'
-        this.resources = await this.resourcesLoader.load([
-            [ 'respawnsReferencesModel',    `respawns/respawnsReferences${compressedModelSuffix}.glb${cb}`, 'gltf' ],
-            [ 'behindTheSceneStarsTexture', `behindTheScene/stars.${compressedTextureExtension}${cb}`,      compressedTextureFormat, (resource) => { resource.colorSpace = THREE.SRGBColorSpace; resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false; resource.wrapS = THREE.RepeatWrapping; resource.wrapT = THREE.RepeatWrapping; } ],
-            [ 'soundTexture',               `intro/sound.${compressedTextureExtension}${cb}`,               compressedTextureFormat, (resource) => { resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.repeat.x = 0.5; } ],
-            [ 'paletteTexture',             `palette.${compressedTextureExtension}${cb}`,                   compressedTextureFormat, (resource) => { resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false; resource.colorSpace = THREE.SRGBColorSpace; } ],
+        try
+        {
+            this.resources = await this.resourcesLoader.load([
+                [ 'respawnsReferencesModel',    `respawns/respawnsReferences${compressedModelSuffix}.glb${cb}`, 'gltf' ],
+                [ 'behindTheSceneStarsTexture', `behindTheScene/stars.${compressedTextureExtension}${cb}`,      compressedTextureFormat, (resource) => { resource.colorSpace = THREE.SRGBColorSpace; resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false; resource.wrapS = THREE.RepeatWrapping; resource.wrapT = THREE.RepeatWrapping; } ],
+                [ 'soundTexture',               `intro/sound.${compressedTextureExtension}${cb}`,               compressedTextureFormat, (resource) => { resource.minFilter = THREE.LinearFilter; resource.magFilter = THREE.LinearFilter; resource.generateMipmaps = false; resource.repeat.x = 0.5; } ],
+                [ 'paletteTexture',             `palette.${compressedTextureExtension}${cb}`,                   compressedTextureFormat, (resource) => { resource.minFilter = THREE.NearestFilter; resource.magFilter = THREE.NearestFilter; resource.generateMipmaps = false; resource.colorSpace = THREE.SRGBColorSpace; } ],
 
-        ])
+            ])
+        }
+        catch(error)
+        {
+            this.isWebGLFallback = true
+            this.handleFatalError(error, 'Required 3D starter assets failed to load.')
+            return
+        }
+
+        if(this.destroyed)
+            return
+
         this.options = new Options()
         this.respawns = new Respawns(import.meta.env.VITE_PLAYER_SPAWN || 'landing')
         this.view = new View()
@@ -150,6 +235,7 @@ export class Game
         this.objects = new Objects()
         this.explosions = new Explosions()
         this.world = new World()
+        this.setClassicMode(Boolean(this.portfolioUI?.isReaderMode))
 
         // Load and init RAPIER
         const rapierPromise = import('@dimforge/rapier3d')
@@ -199,7 +285,18 @@ export class Game
             }
         )
 
-        const [ newResources, RAPIER ] = await Promise.all([ resourcesPromise, rapierPromise ])
+        let newResources, RAPIER
+        try
+        {
+            [ newResources, RAPIER ] = await Promise.all([ resourcesPromise, rapierPromise ])
+        }
+        catch(error)
+        {
+            this.isWebGLFallback = true
+            this.handleFatalError(error, '3D physics or world assets failed to initialize.')
+            return
+        }
+
         if(this.destroyed)
             return
 
@@ -223,6 +320,7 @@ export class Game
         this.world.step(1)
         this.overlay = new Overlay()
         this.gameHUD = new GameHUD()
+        this.syncState()
 
         // Pre-render if quality high
         if(this.quality.level === 0 && this.rendering.renderer.backend.isWebGPUBackend)
@@ -316,13 +414,15 @@ export class Game
 
         this.gameHUD?.destroy?.()
         this.view?.destroy?.()
-        this.world?.visualVehicle?.destroy?.()
+        this.world?.destroy?.()
+        this.reveal?.destroy?.()
         this.player?.destroy?.()
         this.map?.destroy?.()
         this.menu?.destroy?.()
         this.modals?.destroy?.()
         this.inputs?.destroy?.()
         this.tracks?.destroy?.()
+        this.lighting?.destroy?.()
         this.audio?.destroy?.()
         this.viewport?.destroy?.()
         this.quality?.destroy?.()
@@ -366,6 +466,7 @@ export class Game
 
         try
         {
+            this.physics?.destroy?.()
             this.physics?.world?.free?.()
         }
         catch
@@ -373,7 +474,8 @@ export class Game
             // Ignore Rapier free errors
         }
 
-        document.documentElement.classList.remove('is-started')
+        document.documentElement.classList.remove('is-started', 'is-game-mode')
+        delete document.documentElement.dataset.gameState
 
         if(typeof window !== 'undefined')
         {

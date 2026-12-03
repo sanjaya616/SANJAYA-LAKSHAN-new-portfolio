@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu'
 import { Game } from './Game.js'
 import { Events } from './Events.js'
 import { clamp, lerp, remap, smoothstep } from './utilities/maths.js'
-import { dampExp, computeChaseCameraPose, computeCameraFov } from './utilities/vehicleDynamics.js'
+import { dampExp, computeChaseCameraPose, computeCameraFov, CAMERA_CONFIG } from './utilities/vehicleDynamics.js'
 import { mix, uniform, vec4, Fn, positionGeometry, attribute } from 'three/tsl'
 import gsap from 'gsap'
 import { alea } from 'seedrandom'
@@ -227,8 +227,8 @@ export class View
     setFirstPerson()
     {
         this.firstPerson = {
-            fovBase: 60,
-            fovBoostAdd: 8,
+            fovBase: CAMERA_CONFIG.fpFovBase,
+            fovBoostAdd: CAMERA_CONFIG.fpFovBoostAdd,
             steerYaw: 0,
             steerRoll: 0,
             pitchOffset: 0,
@@ -388,18 +388,10 @@ export class View
 
         if(hit && hit.timeOfImpact > 0.6 && hit.timeOfImpact < distance - 0.35)
         {
-            // Gently pull forward or elevate slightly depending on vertical offset
-            if(this.mode === View.MODE_DEFAULT)
-            {
-                const hitPointY = this._ray.origin.y + this._ray.dir.y * hit.timeOfImpact
-                targetPos.y = Math.max(targetPos.y, hitPointY + 1.4)
-            }
-            else
-            {
-                const safeDist = Math.max(0.55, hit.timeOfImpact - 0.35)
-                targetPos.copy(origin).addScaledVector(this._v3, safeDist)
-                targetPos.y = Math.max(targetPos.y, groundY + minClearance)
-            }
+            const minSafe = this.mode === View.MODE_DEFAULT ? 1.85 : 0.55
+            const safeDist = Math.max(minSafe, hit.timeOfImpact - 0.35)
+            targetPos.copy(origin).addScaledVector(this._v3, safeDist)
+            targetPos.y = Math.max(targetPos.y, groundY + minClearance)
         }
     }
 
@@ -972,7 +964,7 @@ export class View
             this.zoom.smoothedRatio = dampExp(this.zoom.smoothedRatio, this.zoom.ratio, 10, dt)
         }
 
-        let chaseFov = 26
+        let chaseFov = CAMERA_CONFIG.chaseFovBase
         if(pv && !this.cinematic.active)
         {
             if(!this.chase.initialized && Math.hypot(pv.forward.x, pv.forward.z) > 0.001)
@@ -984,6 +976,7 @@ export class View
             const pose = computeChaseCameraPose({
                 vehPos: this.focusPoint.smoothedPosition,
                 vehForward: pv.forward,
+                velDir: pv.direction,
                 prevAzimuth: this.chase.azimuth,
                 forwardSpeed: pv.forwardSpeed,
                 speed: pv.speed,

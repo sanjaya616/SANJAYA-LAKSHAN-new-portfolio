@@ -24,15 +24,29 @@ export class Foliage
         this.setFromReferences()
         this.setInstancedMesh()
 
-        this.game.ticker.events.on('tick', () =>
+        this._tickCallback = () =>
         {
             this.update()
-        }, 10)
+        }
+        this.game.ticker.events.on('tick', this._tickCallback, 10)
+
+        this._qualityCallback = (level) =>
+        {
+            if(this.mesh)
+            {
+                this.mesh.castShadow = level === 0
+                this.geometry?.dispose?.()
+                this.setGeometry()
+                this.mesh.geometry = this.geometry
+            }
+        }
+        this.game.quality.events.on('change', this._qualityCallback)
     }
 
     setGeometry()
     {
-        const count = 80
+        const level = this.game.quality?.level ?? 0
+        const count = level === 1 ? 42 : level === 2 ? 60 : 80
         const planes = []
 
         for(let i = 0; i < count; i++)
@@ -81,8 +95,10 @@ export class Foliage
             planes.push(plane)
         }
 
-        // Merge all planes
+        // Merge all planes and dispose intermediates
         this.geometry = mergeGeometries(planes)
+        for(const plane of planes)
+            plane.dispose()
     }
 
     setMaterial()
@@ -194,7 +210,7 @@ export class Foliage
     {
         this.mesh = new THREE.InstancedMesh(this.geometry, this.material.instance, this.transformMatrices.length)
         this.mesh.receiveShadow = true
-        this.mesh.castShadow = true
+        this.mesh.castShadow = (this.game.quality?.level ?? 0) === 0
         this.mesh.count = this.transformMatrices.length
         this.mesh.frustumCulled = false
         this.game.scene.add(this.mesh)
@@ -216,5 +232,16 @@ export class Foliage
 
         this.material.seeThroughEdgeMin.value = 3 / this.game.view.spherical.radius.current * this.seeThroughMultiplier
         this.material.seeThroughEdgeMax.value = 15 / this.game.view.spherical.radius.current * this.seeThroughMultiplier
+    }
+
+    destroy()
+    {
+        if(this._tickCallback)
+            this.game.ticker?.events?.off('tick', this._tickCallback)
+        if(this._qualityCallback)
+            this.game.quality?.events?.off('change', this._qualityCallback)
+        this.mesh?.removeFromParent()
+        this.geometry?.dispose?.()
+        this.material?.instance?.dispose?.()
     }
 }

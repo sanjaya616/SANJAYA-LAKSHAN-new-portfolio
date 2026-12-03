@@ -90,19 +90,23 @@ export class ClosingManager
         // On modal open => Close menu & HUD overlays
         this.game.modals.events.on('open', () =>
         {
+            this.game.inputs?.releaseAll?.()
             this.game.gameHUD?.setHelpOpen(false)
             this.game.gameHUD?.setPauseOpen(false)
             if(this.game.menu.state === Menu.OPEN || this.game.menu.state === Menu.OPENING)
                 this.game.menu.close()
+            this.game.syncState?.()
         })
 
         // On menu open => Close modal & HUD overlays
         this.game.menu.events.on('open', () =>
         {
+            this.game.inputs?.releaseAll?.()
             this.game.gameHUD?.setHelpOpen(false)
             this.game.gameHUD?.setPauseOpen(false)
             if(this.game.modals.state === Modals.OPEN || this.game.modals.state === Modals.OPENING)
                 this.game.modals.close()
+            this.game.syncState?.()
         })
 
         // On modal close => Go to wandering or racing
@@ -131,6 +135,8 @@ export class ClosingManager
             {
                 this.game.inputs.filters.add('wandering')
             }
+
+            this.game.syncState?.()
         }
         this.game.modals.events.on('close', modalMenuCloseCallback)
         this.game.menu.events.on('close', modalMenuCloseCallback)

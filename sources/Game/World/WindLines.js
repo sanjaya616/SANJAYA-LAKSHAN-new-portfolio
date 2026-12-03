@@ -83,11 +83,18 @@ export class WindLines
             new WindLine()
         ]
 
+        this.destroyed = false
+        this._timeoutId = null
+
         const displayInterval = () =>
         {
-            this.display()
+            if(this.destroyed)
+                return
 
-            setTimeout(() =>
+            if(!this.game.portfolioUI?.isReaderMode && !this.game.gameHUD?.isPauseOpen)
+                this.display()
+
+            this._timeoutId = setTimeout(() =>
             {
                 displayInterval()
             }, this.intervalRange.min + Math.random() * (this.intervalRange.max - this.intervalRange.min))
@@ -188,5 +195,35 @@ export class WindLines
             }
         )
         
+    }
+
+    getActiveParticleCount()
+    {
+        let active = 0
+        for(const windLine of this.pool)
+        {
+            if(!windLine.available)
+                active++
+        }
+        return active
+    }
+
+    destroy()
+    {
+        this.destroyed = true
+        if(this._timeoutId)
+        {
+            clearTimeout(this._timeoutId)
+            this._timeoutId = null
+        }
+        for(const windLine of this.pool)
+        {
+            gsap.killTweensOf(windLine.mesh.position)
+            gsap.killTweensOf(windLine.progress)
+            windLine.mesh?.removeFromParent()
+            windLine.mesh?.geometry?.dispose?.()
+            windLine.mesh?.material?.dispose?.()
+        }
+        this.pool = []
     }
 }

@@ -64,6 +64,7 @@ export class Menu
             
             this.element.classList.remove('is-displayed')
         }
+        this.game.syncState?.()
     }
 
     setTrigger()

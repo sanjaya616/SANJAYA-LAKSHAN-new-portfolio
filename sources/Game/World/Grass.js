@@ -9,7 +9,7 @@ export class Grass
     {
         this.game = Game.getInstance()
 
-        this.subdivisions = 280
+        this.subdivisions = this.getSubdivisionsForQuality()
         const halfExtent = this.game.view.optimalArea.radius
         this.size = halfExtent * 2
         this.count = this.subdivisions * this.subdivisions
@@ -23,27 +23,58 @@ export class Grass
         this.setMaterial()
         this.setMesh()
 
-        this.game.ticker.events.on('tick', () =>
+        this._tickCallback = () =>
         {
             this.update()
-        }, 10)
+        }
+        this.game.ticker.events.on('tick', this._tickCallback, 10)
 
-        // Resize
-        this.game.viewport.events.on('throttleChange', () =>
+        this._rebuildCallback = () =>
         {
-            const halfExtent = this.game.view.optimalArea.radius
-            this.size = halfExtent * 2
-            this.surface = this.size * this.size
-            this.surfaceOverflow = Math.max(0, this.surface - this.surfaceIdeal) / this.surfaceIdeal
-            
-            this.sizeUniform.value = this.size
-            this.bladeWidth.value = 0.1 * (1 + this.surfaceOverflow * 0.4)
-            this.bladeHeight.value = 0.6 * (1 + this.surfaceOverflow * 0.4)
+            this.rebuildGeometry()
+        }
+        this.game.viewport.events.on('throttleChange', this._rebuildCallback, 2)
+        this.game.quality.events.on('change', this._rebuildCallback)
+    }
 
-            this.geometry.dispose()
-            this.setGeometry()
+    getSubdivisionsForQuality()
+    {
+        const level = this.game.quality?.level ?? 0
+        if(level === 1)
+            return 96
+        if(level === 2)
+            return 144
+        return 192
+    }
+
+    getBladeWidthMultiplier()
+    {
+        const level = this.game.quality?.level ?? 0
+        if(level === 1)
+            return 1.24
+        if(level === 2)
+            return 1.1
+        return 1
+    }
+
+    rebuildGeometry()
+    {
+        this.subdivisions = this.getSubdivisionsForQuality()
+        const halfExtent = this.game.view.optimalArea.radius
+        this.size = halfExtent * 2
+        this.count = this.subdivisions * this.subdivisions
+        this.fragmentSize = this.size / this.subdivisions
+        this.surface = this.size * this.size
+        this.surfaceOverflow = Math.max(0, this.surface - this.surfaceIdeal) / this.surfaceIdeal
+
+        this.sizeUniform.value = this.size
+        this.bladeWidth.value = 0.1 * (1 + this.surfaceOverflow * 0.45) * this.getBladeWidthMultiplier()
+        this.bladeHeight.value = 0.6 * (1 + this.surfaceOverflow * 0.45)
+
+        this.geometry?.dispose?.()
+        this.setGeometry()
+        if(this.mesh)
             this.mesh.geometry = this.geometry
-        }, 2)
     }
 
     setGeometry()
@@ -99,8 +130,8 @@ export class Grass
         const wind = varying(vec2())
         const bladePosition = varying(vec2())
 
-        this.bladeWidth = uniform(0.1 * (1 + this.surfaceOverflow * 0.5))
-        this.bladeHeight = uniform(0.6 * (1 + this.surfaceOverflow * 0.5))
+        this.bladeWidth = uniform(0.1 * (1 + this.surfaceOverflow * 0.45) * this.getBladeWidthMultiplier())
+        this.bladeHeight = uniform(0.6 * (1 + this.surfaceOverflow * 0.45))
         this.bladeHeightRandomness = uniform(0.6)
         this.sizeUniform = uniform(this.size)
 
@@ -207,5 +238,19 @@ export class Grass
     update()
     {
         this.center.value.set(this.game.view.optimalArea.position.x, this.game.view.optimalArea.position.z)
+    }
+
+    destroy()
+    {
+        if(this._tickCallback)
+            this.game.ticker?.events?.off('tick', this._tickCallback)
+        if(this._rebuildCallback)
+        {
+            this.game.viewport?.events?.off('throttleChange', this._rebuildCallback)
+            this.game.quality?.events?.off('change', this._rebuildCallback)
+        }
+        this.mesh?.removeFromParent()
+        this.geometry?.dispose?.()
+        this.material?.dispose?.()
     }
 }

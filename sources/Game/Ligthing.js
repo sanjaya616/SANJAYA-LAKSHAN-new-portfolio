@@ -20,12 +20,13 @@ export class Lighting
         this.colorUniform = uniform(color('#ffffff'))
         this.intensityUniform = uniform(1)
         this.count = 1
-        this.mapSize = this.game.quality.level === 0 ? 2048 : 512
+        this.mapSize = this.getShadowMapSizeForLevel(this.game.quality.level)
         this.shadowAmplitude = this.game.view.optimalArea.radius
         this.depth = this.game.view.optimalArea.radius * 2
         this.shadowBias = -0.001
         this.shadowNormalBias = 0.1
-        this.shadowRadius = this.game.quality.level === 0 ? 3 : 2
+        this.shadowRadius = this.game.quality.level === 0 ? 3 : (this.game.quality.level === 2 ? 2 : 1)
+        this._optimalPos = new THREE.Vector3()
 
         if(this.game.debug.active)
         {
@@ -150,6 +151,15 @@ export class Lighting
         }
     }
 
+    getShadowMapSizeForLevel(level)
+    {
+        if(level === 0)
+            return 2048
+        if(level === 2)
+            return 1024
+        return 512
+    }
+
     updateShadow()
     {
         this.light.shadow.camera.top = this.shadowAmplitude
@@ -165,11 +175,17 @@ export class Lighting
         this.light.shadow.camera.updateProjectionMatrix()
         this.light.shadow.mapSize.set(this.mapSize, this.mapSize)
 
-        this.game.quality.events.on('change', () =>
+        if(!this._shadowQualityBound)
         {
-            this.mapSize = this.game.quality.level === 0 ? 2048 : 512
-            this.light.shadow.mapSize.set(this.mapSize, this.mapSize)
-        })
+            this._shadowQualityBound = true
+            this.game.quality.events.on('change', (level) =>
+            {
+                this.mapSize = this.getShadowMapSizeForLevel(level)
+                this.shadowRadius = level === 0 ? 3 : (level === 2 ? 2 : 1)
+                this.light.shadow.radius = this.shadowRadius
+                this.light.shadow.mapSize.set(this.mapSize, this.mapSize)
+            })
+        }
     }
 
     updateCoordinates()
@@ -195,14 +211,11 @@ export class Lighting
         // Direction (for shaders)
         this.direction.setFromSpherical(this.spherical).normalize()
         
-        // Actual lights transform
-        const optimalRoundedPosition = this.game.view.optimalArea.position.clone()
-        // optimalRoundedPosition.x = Math.round(optimalRoundedPosition.x)
-        // optimalRoundedPosition.y = Math.round(optimalRoundedPosition.y)
-        // optimalRoundedPosition.z = Math.round(optimalRoundedPosition.z)
+        // Actual lights transform (zero per-frame allocation)
+        this._optimalPos.copy(this.game.view.optimalArea.position)
         
-        this.light.position.setFromSpherical(this.spherical).add(optimalRoundedPosition)
-        this.light.target.position.copy(optimalRoundedPosition)
+        this.light.position.setFromSpherical(this.spherical).add(this._optimalPos)
+        this.light.target.position.copy(this._optimalPos)
 
         // Helper
         this.directionHelper.position.copy(this.direction).multiplyScalar(5).add(this.game.view.focusPoint.position)

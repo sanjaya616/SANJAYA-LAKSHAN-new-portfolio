@@ -4,6 +4,7 @@ import { remapClamp, smallestAngle } from './utilities/maths.js'
 import * as THREE from 'three/webgpu'
 import { Inputs } from './Inputs/Inputs.js'
 import { clamp } from 'three/src/math/MathUtils.js'
+import { isGameplayInputState, isSimulationActiveState } from './GameState.js'
 
 export class Player
 {
@@ -15,6 +16,7 @@ export class Player
         this.game = Game.getInstance()
         
         this.state = Player.STATE_DEFAULT
+        this.isRespawning = false
         this.accelerating = 0
         this.steering = 0
         this.boosting = 0
@@ -141,12 +143,13 @@ export class Player
                 onPlaying: (item) =>
                 {
                     const directionRatio = (1 - Math.abs(this.game.physicalVehicle.forwardRatio)) * 0.6
-                    const driftBoost = (this.game.physicalVehicle.driftIntensity || 0) * 0.9
+                    const driftIntensity = this.game.physicalVehicle.driftIntensity || 0
+                    const driftBoost = driftIntensity * 1.15
                     
                     let brakeEffect = Math.max(directionRatio, this.game.player.braking, driftBoost) * this.game.physicalVehicle.xzSpeed * 0.15 * this.game.physicalVehicle.wheels.inContactCount / 4
                     brakeEffect = clamp(brakeEffect, 0, 1)
 
-                    const volume = brakeEffect * 0.45
+                    const volume = brakeEffect * (0.42 + driftIntensity * 0.24)
                     const delta = volume - item.volume
 
                     if(delta > 0)
@@ -154,7 +157,7 @@ export class Player
                     else
                         item.volume += delta * this.game.ticker.deltaScaled * 5
                     
-                    item.rate = 0.8
+                    item.rate = clamp(0.78 + driftIntensity * 0.55 + Math.min(0.45, this.game.physicalVehicle.xzSpeed * 0.025), 0.78, 1.65)
                 }
             })
         }
@@ -256,7 +259,7 @@ export class Player
         // Respawn
         this.game.inputs.events.on('respawn', (action) =>
         {
-            if(this.state !== Player.STATE_DEFAULT)
+            if(this.state !== Player.STATE_DEFAULT || !isGameplayInputState(this.game.state))
                 return
 
             if(action.active)
@@ -270,7 +273,7 @@ export class Player
         {
             const onRespawnClick = () =>
             {
-                if(this.state === Player.STATE_DEFAULT)
+                if(this.state === Player.STATE_DEFAULT && isGameplayInputState(this.game.state))
                     this.respawn()
             }
             hudRespawnBtn.addEventListener('click', onRespawnClick)
@@ -280,14 +283,14 @@ export class Player
         // Honk
         this.game.inputs.events.on('honk', (action) =>
         {
-            if(action.active)
+            if(action.active && isGameplayInputState(this.game.state))
                 this.honk()
         })
 
         // Suspensions
         const suspensionsUpdate = () =>
         {
-            if(this.state !== Player.STATE_DEFAULT)
+            if(this.state !== Player.STATE_DEFAULT || !isGameplayInputState(this.game.state))
                 return
 
             const activeSuspensions = [
@@ -562,6 +565,10 @@ export class Player
 
     respawn(respawnName = null, callback = null)
     {
+        if(this.isRespawning)
+            return
+        this.isRespawning = true
+        this.game.syncState?.()
         this.game.overlay.show(() =>
         {
             if(typeof callback === 'function')
@@ -577,6 +584,8 @@ export class Player
             )
             
             this.state = Player.STATE_DEFAULT
+            this.isRespawning = false
+            this.game.syncState?.()
             this.game.overlay.hide()
         })
     }
@@ -622,7 +631,17 @@ export class Player
         this.handbraking = 0
         this.lookBack = false
 
-        if(this.state !== Player.STATE_DEFAULT)
+        const active = document.activeElement
+        const isTyping = Boolean(
+            active && (
+                active.tagName === 'INPUT'
+                || active.tagName === 'TEXTAREA'
+                || active.tagName === 'SELECT'
+                || active.isContentEditable
+            )
+        )
+
+        if(this.state !== Player.STATE_DEFAULT || !isGameplayInputState(this.game.state) || isTyping)
             return
 
         /**
@@ -708,9 +727,12 @@ export class Player
 
     updatePostPhysics()
     {
+        if(!isSimulationActiveState(this.game.state))
+            return
+
         // Position
         this.position.copy(this.game.physicalVehicle.position)
-        this.position2 = new THREE.Vector2(this.position.x, this.position.z)
+        this.position2.set(this.position.x, this.position.z)
         
         // View > Focus point
         this.game.view.focusPoint.trackedPosition.copy(this.position)

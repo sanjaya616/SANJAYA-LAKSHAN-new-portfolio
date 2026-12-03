@@ -1,5 +1,6 @@
 import { Game } from '../Game.js'
 import * as THREE from 'three/webgpu'
+import { isSimulationActiveState } from '../GameState.js'
 
 export class Physics
 {
@@ -9,27 +10,18 @@ export class Physics
 
         this.world = new this.game.RAPIER.World(
             { x: 0.0, y: -9.81, z: 0.0 },
-            
-            // {
-            //     contact_erp: 0.2,
-            //     dt: 1.0 / 60.0,
-            //     lengthUnit: 1,
-            //     maxCcdSubsteps: 1,
-            //     minIslandSize: 128,
-            //     normalizedAllowedLinearError: 0.001,
-            //     normalizedPredictionDistance: 0.002,
-            //     numAdditionalFrictionIterations: 1,
-            //     numInternalPgsIterations: 1,
-            //     numSolverIterations: 2
-            // }
         )
         this.eventQueue = new this.game.RAPIER.EventQueue(true)
 
         this.physicals = []
+        this.dynamicPhysicals = []
         this.tempPosition = { x: 0, y: 0, z: 0 }
         this.fixedTimestep = 1 / 60
         this.accumulator = 0
         this.maxSubsteps = 3
+        this.lastStepMs = 0
+        this.activeBodyCount = 0
+        this.totalBodyCount = 0
 
         this.groups = {
             all: 0b0000000000000001,
@@ -240,35 +232,57 @@ export class Physics
         }
 
         this.physicals.push(physical)
+        if(physical.type !== 'fixed')
+            this.dynamicPhysicals.push(physical)
+        this.totalBodyCount = this.physicals.length
 
         return physical
     }
 
     update()
     {
+        if(!isSimulationActiveState(this.game.state))
+        {
+            this.lastStepMs = 0
+            return
+        }
+
+        const stepStart = performance.now()
         const frameDelta = Math.min(Math.max(this.game.ticker.deltaScaled || 0.016, 0), 0.05)
 
-        for(const physical of this.physicals)
+        let activeCount = 0
+        for(let i = 0; i < this.dynamicPhysicals.length; i++)
         {
-            const waterDepth = Math.max(- physical.body.translation(this.tempPosition).y, this.game.water.surfaceElevation)
+            const physical = this.dynamicPhysicals[i]
+            const body = physical.body
+            if(!body.isEnabled())
+                continue
+
+            if(!body.isSleeping())
+                activeCount++
+
+            const waterDepth = Math.max(- body.translation(this.tempPosition).y, this.game.water.surfaceElevation)
 
             if(waterDepth > 0)
             {
-                physical.body.setLinearDamping(1)
-                physical.body.setAngularDamping(1)
+                body.setLinearDamping(1)
+                body.setAngularDamping(1)
             }
             else
             {
-                physical.body.setLinearDamping(physical.linearDamping)
-                physical.body.setAngularDamping(physical.angularDamping)
+                body.setLinearDamping(physical.linearDamping)
+                body.setAngularDamping(physical.angularDamping)
             }
         }
+        this.activeBodyCount = activeCount
+        this.totalBodyCount = this.physicals.length
 
         this.accumulator += frameDelta
         let substeps = 0
 
         while(this.accumulator >= this.fixedTimestep && substeps < this.maxSubsteps)
         {
+            this.game.physicalVehicle?.stepController?.(this.fixedTimestep)
             this.world.timestep = this.fixedTimestep
             this.world.step(this.eventQueue)
             this.accumulator -= this.fixedTimestep
@@ -278,12 +292,30 @@ export class Physics
         }
 
         // If frame rate drops or timeScale < 1 and accumulator hasn't reached full step, advance cleanly with clamped remainder on first tick
-        if(substeps === 0 && frameDelta > 0)
+        if(substeps === 0 && frameDelta > 0 && this.accumulator > 0.0001)
         {
-            this.world.timestep = this.accumulator
+            const stepDt = this.accumulator
+            this.game.physicalVehicle?.stepController?.(stepDt)
+            this.world.timestep = stepDt
             this.world.step(this.eventQueue)
             this.accumulator = 0
             this.drainContacts()
+        }
+
+        this.lastStepMs = performance.now() - stepStart
+    }
+
+    destroy()
+    {
+        this.physicals = []
+        this.dynamicPhysicals = []
+        try
+        {
+            this.eventQueue?.free?.()
+        }
+        catch
+        {
+            // Ignore Rapier free error
         }
     }
 

@@ -181,4 +181,27 @@ export class Confetti
 
         return availableConfetti
     }
+
+    getActiveParticleCount()
+    {
+        let active = 0
+        for(const item of this.pool)
+        {
+            if(!item.available)
+                active += this.count
+        }
+        return active
+    }
+
+    destroy()
+    {
+        for(const item of this.pool)
+        {
+            gsap.killTweensOf(item.progressUniform)
+            item.mesh?.removeFromParent()
+            item.mesh?.material?.dispose?.()
+        }
+        this.pool = []
+        this.geometry?.dispose?.()
+    }
 }

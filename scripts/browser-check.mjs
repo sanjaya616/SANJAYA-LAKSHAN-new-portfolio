@@ -263,11 +263,11 @@ async function runDesktopAndMobileChecks()
         assert.equal(modeAfterR3, 2, 'Gamepad R3 must toggle between Chase and First Person')
 
         // Enter active driving mode ('wandering') via real user input once introStart is bound
-        await page.waitForFunction(() => window.game.inputs.actions.has('introStart') || window.game.inputs.filters.has('wandering'), { timeout: 10000 })
+        await page.waitForFunction(() => window.game.inputs.actions.has('introStart') || window.game.inputs.filters.has('wandering'), null, { timeout: 10000 })
         if(!await page.evaluate(() => window.game.inputs.filters.has('wandering')))
         {
             await page.keyboard.press('Enter')
-            await page.waitForFunction(() => window.game.inputs.filters.has('wandering'), { timeout: 10000 })
+            await page.waitForFunction(() => window.game.inputs.filters.has('wandering'), null, { timeout: 10000 })
         }
 
         // Verify GameHUD elements while actively driving: 12 Badges chip, Day/Night toggle, Help (H), Telemetry (F3)
@@ -288,6 +288,9 @@ async function runDesktopAndMobileChecks()
 
         await page.keyboard.press('F3')
         await page.waitForFunction(() => document.querySelector('.js-hud-telemetry')?.classList.contains('is-visible'))
+        await page.waitForTimeout(160)
+        const telemetryText = await page.locator('.js-hud-telemetry-body').textContent()
+        assert.ok(telemetryText && telemetryText.includes('Draw Calls') && telemetryText.includes('Physics Bodies') && telemetryText.includes('Active Particles'), `F3 telemetry overlay must show rendering & physics stats (got: ${telemetryText})`)
         await page.keyboard.press('F3')
         await page.waitForFunction(() => !document.querySelector('.js-hud-telemetry')?.classList.contains('is-visible'))
 
@@ -296,6 +299,11 @@ async function runDesktopAndMobileChecks()
         for(const entry of modeEntries)
         {
             const modeId = entry.id
+            if(modeId !== modeEntries[0].id)
+            {
+                await page.keyboard.press('r')
+                await page.waitForTimeout(600)
+            }
             await page.locator(`.js-camera-mode-btn[data-camera-mode="${entry.key}"]`).click({ force: true })
             await page.waitForTimeout(350)
 
@@ -317,10 +325,21 @@ async function runDesktopAndMobileChecks()
             )
             await page.keyboard.down('KeyA')
             await page.keyboard.down('Space') // Handbrake drift
-            await page.waitForTimeout(280)
+            await page.waitForTimeout(140)
+            await page.keyboard.press('c') // Mid-turn camera switch
+            await page.waitForTimeout(140)
+            await page.keyboard.press('c') // Switch back
             await page.keyboard.up('Space')
             await page.keyboard.up('KeyA')
             await page.keyboard.up('KeyW')
+
+            // Verify window.blur cleanly releases held vehicle controls
+            await page.keyboard.down('KeyW')
+            await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+            await page.waitForTimeout(50)
+            const stuckAccel = await page.evaluate(() => window.game.inputs.actions.get('forward')?.active)
+            await page.keyboard.up('KeyW')
+            assert.equal(stuckAccel, false, 'window.blur must release active driving controls')
 
             const midState = await page.evaluate(() =>
             {
@@ -454,9 +473,15 @@ async function runDesktopAndMobileChecks()
         await page.locator('.js-modal[data-name="project-detail"] .js-close').click({ force: true })
         await page.waitForTimeout(350)
 
-        // Toggle Reader View -> Check Classic Website, Showcase Filters, Experience, Contact form, Dedicated Case Study /projects/:slug & /admin
+        // Toggle Reader View -> Check Classic lifecycle pause, Website, Showcase Filters, Experience, Contact form, Dedicated Case Study /projects/:slug & /admin
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => document.documentElement.classList.contains('is-portfolio-reader'))
+        const pausedInClassic = await page.evaluate(() => ({
+            state: window.game.state,
+            renderingPaused: window.game.rendering.paused
+        }))
+        assert.equal(pausedInClassic.state, 'Paused', 'GameState must transition to Paused when Classic mode opens')
+        assert.equal(pausedInClassic.renderingPaused, true, 'Rendering must pause automatically in Classic mode')
         const readerProjects = await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count()
         assert.equal(readerProjects, 11, 'Reader View must render all 11 projects')
 
@@ -546,17 +571,28 @@ async function runDesktopAndMobileChecks()
         await page.waitForSelector('.not-found-section')
         assert.ok((await page.locator('.not-found-section').textContent()).includes('Page Not Found'), 'Invalid project slug must show clean 404 view')
 
-        // Stress test: 10 repeated Classic <-> 3D transitions without console/page errors
+        // Stress test: 10 repeated Classic <-> 3D transitions without console/page errors or leaked geometries
+        // Resume once so any lazy post-Reveal Three.js geometries compile before measuring baseline
+        await page.locator('.js-reader-toggle').click({ force: true })
+        await page.waitForTimeout(250)
+        const geoBeforeStress = await page.evaluate(() => window.game.rendering?.renderer?.info?.memory?.geometries || 0)
         for(let cycle = 0; cycle < 10; cycle++)
         {
             await page.locator('.js-reader-toggle').click({ force: true })
-            await page.waitForTimeout(40)
+            await page.waitForTimeout(45)
         }
         // End back in Classic Reader and click Explore 3D World one final time
         if(!await page.evaluate(() => document.documentElement.classList.contains('is-portfolio-reader')))
             await page.locator('.js-reader-toggle').click({ force: true })
         await page.locator('.js-reader-toggle').click({ force: true })
         await page.waitForFunction(() => !document.documentElement.classList.contains('is-portfolio-reader'))
+        const postStressState = await page.evaluate(() => ({
+            state: window.game.state,
+            paused: window.game.rendering.paused,
+            geometries: window.game.rendering?.renderer?.info?.memory?.geometries || 0
+        }))
+        assert.equal(postStressState.paused, false, 'Rendering must resume cleanly after 10x Classic<->3D transitions')
+        assert.ok(postStressState.geometries <= geoBeforeStress + 2, `Repeated mode switches must not leak geometries (${geoBeforeStress} -> ${postStressState.geometries})`)
 
         // Verify clean engine teardown via game.destroy()
         const destroyedCleanly = await page.evaluate(() =>
@@ -664,8 +700,10 @@ async function runWebGLFallbackCheck()
 
         const readerVisible = await page.locator('#accessible-portfolio').isVisible()
         const projectCount = await page.locator('#accessible-portfolio #reader-projects article.portfolio-card').count()
+        const gameStateAttr = await page.evaluate(() => document.documentElement.dataset.gameState)
         assert.equal(readerVisible, true, 'WebGL fallback must expose #accessible-portfolio automatically')
         assert.equal(projectCount, 11, 'WebGL fallback must render all 11 projects')
+        assert.equal(gameStateAttr, 'Error', 'WebGL fallback must enter GameState.ERROR explicitly')
         assert.equal(pageErrors.length, 0, `WebGL fallback should not throw uncaught pageerror: ${pageErrors.join(' | ')}`)
 
         await context.close()
